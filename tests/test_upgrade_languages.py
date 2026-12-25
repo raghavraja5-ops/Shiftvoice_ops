@@ -61,7 +61,7 @@ class LanguageUpgradeTests(unittest.TestCase):
             source="text",
             language="hi-IN",
         )
-        response = self.client.post("/api/restock/translate", json={"language": "ta-IN"})
+        response = self.client.post("/api/restock/translate", json={"language": "ta-IN"}, headers={"X-ShiftVoice-Passcode": "test-ops-passcode"})
         self.assertEqual(response.status_code, 200, response.get_json())
         body = response.get_json()
         self.assertTrue(body["drafts"])
@@ -106,7 +106,7 @@ class LanguageUpgradeTests(unittest.TestCase):
     def test_sample_delivery_slip_updates_kitchen_stock(self):
         before = {row["item_id"]: row["physical_count"] for row in state.rows("SELECT item_id, physical_count FROM menu_stock")}
         self.assertEqual(before["PAN"], 8)
-        response = self.client.post("/api/stockin/scan", json={"sample": True, "source": "sample_slip"})
+        response = self.client.post("/api/stockin/scan", json={"sample": True, "source": "sample_slip"}, headers={"X-ShiftVoice-Passcode": "test-ops-passcode"})
         self.assertEqual(response.status_code, 200, response.get_json())
         body = response.get_json()
         self.assertEqual(body["event"], "Delivery Slip Scanned -> Stock Updated")
@@ -145,7 +145,7 @@ class LanguageUpgradeTests(unittest.TestCase):
 
         telegram_bot._tg = fake_tg
         note = "Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai."
-        response = self.client.post("/api/loop1", json={"transcript": note, "source": "text"})
+        response = self.client.post("/api/loop1", json={"transcript": note, "source": "text"}, headers={"X-ShiftVoice-Passcode": "test-ops-passcode"})
         self.assertEqual(response.status_code, 200, response.get_json())
         texts = [item["payload"].get("text") or "" for item in sent if item["method"] == "sendMessage"]
         self.assertTrue(texts)
@@ -156,7 +156,7 @@ class LanguageUpgradeTests(unittest.TestCase):
 
     def test_public_state_omits_stored_transcripts(self):
         note = "Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai."
-        posted = self.client.post("/api/loop1", json={"transcript": note, "source": "text"})
+        posted = self.client.post("/api/loop1", json={"transcript": note, "source": "text"}, headers={"X-ShiftVoice-Passcode": "test-ops-passcode"})
         self.assertEqual(posted.status_code, 200)
         snap = self.client.get("/api/state").get_json()
         blob = str(snap.get("events"))

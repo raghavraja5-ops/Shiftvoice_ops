@@ -1,4 +1,4 @@
-"""Passcode gate for kitchen-board actions and paid Sarvam calls.
+"""Passcode gate for Judge Mode, live Sarvam calls, and board mutations.
 
 The passcode is read from SHIFTVOICE_PASSCODE and never logged. If that value is
 unset, protected actions stay locked.

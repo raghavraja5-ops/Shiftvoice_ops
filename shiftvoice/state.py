@@ -377,7 +377,28 @@ def snapshot():
         "telemetry": rows("SELECT id, loop, source, language, stt_ms, llm_ms, tts_ms, total_ms, cost_inr, created_at FROM call_telemetry ORDER BY id DESC LIMIT 12"),
         "delivery": _public_delivery(correction.current_delivery()),
         "metrics": metrics(),
+        "prism": latest_prism(),
     }
+
+
+def save_prism(result):
+    with _lock:
+        c = conn()
+        c.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('prism', ?)",
+            (json.dumps(result, ensure_ascii=False),),
+        )
+        c.commit()
+
+
+def latest_prism():
+    found = rows("SELECT value FROM meta WHERE key='prism'")
+    if not found:
+        return None
+    try:
+        return json.loads(found[0]["value"])
+    except Exception:
+        return None
 
 
 def _scrub_detail(detail):

@@ -44,7 +44,7 @@ class UpgradeTests(unittest.TestCase):
 
     def test_mid_note_undo_replace_zero_duplicates(self):
         before = next(item for item in state.rows("SELECT * FROM menu_stock WHERE item_id='PT'"))
-        response = self.client.post("/api/loop1/midnote", json={"transcript": corrections.MID_NOTE_DEMO, "source": "text"})
+        response = self.client.post("/api/loop1/midnote", json={"transcript": corrections.MID_NOTE_DEMO, "source": "text"}, headers=self.auth)
         self.assertEqual(response.status_code, 200, response.get_json())
         body = response.get_json()
         mb = next(item for item in body["state"]["menu_stock"] if item["item_id"] == "MB")
@@ -88,12 +88,12 @@ class UpgradeTests(unittest.TestCase):
     def test_barge_in_cancels_session(self):
         policy.cancel_playback("L2-cancel")
         self.assertTrue(policy._cancelled("L2-cancel"))
-        logged = self.client.post("/api/loop2/barge-in", json={"session_id": "L2-cancel", "latency_ms": 9})
+        logged = self.client.post("/api/loop2/barge-in", json={"session_id": "L2-cancel", "latency_ms": 9}, headers=self.auth)
         self.assertEqual(logged.status_code, 200)
         self.assertTrue(logged.get_json()["event"]["cancelled_audio"])
 
     def test_loop3_keeps_english_question_readable(self):
-        response = self.client.post("/api/loop3", json={"question": "How's tonight looking?", "source": "text"})
+        response = self.client.post("/api/loop3", json={"question": "How's tonight looking?", "source": "text"}, headers=self.auth)
         self.assertEqual(response.status_code, 200)
         body = response.get_json()
         self.assertEqual(body["language"], "en-IN")
@@ -102,7 +102,7 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(normalize.clean_brief_script("ஹௌஸ் டுநைட் லுக்கிங்?"), "How's tonight looking?")
 
     def test_vendor_correction_lands_in_causality_feed(self):
-        response = self.client.post("/api/loop1/correct", json={"transcript": "Do nahi, ek damaged hai", "source": "text"})
+        response = self.client.post("/api/loop1/correct", json={"transcript": "Do nahi, ek damaged hai", "source": "text"}, headers=self.auth)
         self.assertEqual(response.status_code, 200, response.get_json())
         body = response.get_json()
         self.assertEqual(body["state"]["delivery"]["variance_inr"], 6100)
@@ -111,7 +111,7 @@ class UpgradeTests(unittest.TestCase):
         self.assertIn("6,100", feed)
 
     def test_guided_mode_and_local_telegram_badge(self):
-        guided = self.client.post("/api/judge/guided")
+        guided = self.client.post("/api/judge/guided", headers=self.auth)
         self.assertEqual(guided.status_code, 200, guided.get_json())
         body = guided.get_json()
         self.assertEqual(body["telegram"]["status"], "Draft / Local Mode")
@@ -122,7 +122,7 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(chats["delivery"], "Draft / Local Mode")
 
     def test_stream_endpoint_emits_audio_before_done(self):
-        response = self.client.post("/api/loop2/stream", json={"transcript": policy.DEMO_TURNS[0], "source": "text"})
+        response = self.client.post("/api/loop2/stream", json={"transcript": policy.DEMO_TURNS[0], "source": "text"}, headers=self.auth)
         self.assertEqual(response.status_code, 200)
         text = response.get_data(as_text=True)
         self.assertIn("event: audio", text)

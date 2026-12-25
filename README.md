@@ -7,9 +7,9 @@
 
 One voice note updates the kitchen, one diner call rescues the table, and the owner hears tonight’s brief before the rush is over.
 
-Brand: **Spice Courtyard - Indiranagar & Koramangala** (100% fictional). Dummy POS and kitchen data only. Front-of-House and Kitchen Ops demo.
+Brand: **Spice Courtyard, Indiranagar and Koramangala** (100% fictional). Dummy POS and kitchen data only. Front-of-House and Kitchen Ops demo.
 
-## 5 Live Sarvam AI Products
+## 6 Live Sarvam AI Products
 
 | Product | Model | What it does in ShiftVoice OS |
 | --- | --- | --- |
@@ -18,6 +18,7 @@ Brand: **Spice Courtyard - Indiranagar & Koramangala** (100% fictional). Dummy P
 | **Bulbul** | `bulbul:v4-flash` | Streaming voice reply (`1229 ms` verified live TTFA) |
 | **Mayura / Sarvam Translate** | `mayura:v1` | Live supplier restock and delivery-dispute translation (`2638 ms` verified live) |
 | **Document AI** | `sarvam-vision-v1` | Kitchen delivery-slip OCR and automated stock-in (`4938 ms` verified live) |
+| **Sarvam Prism** | `sarvam-prism` via Decisions API `POST /v2/systemone` | Calibrated Loop 1 triage for mid-note undo, Telegram escalation, urgency, and guest impact |
 
 ## 10 Indian Languages + English
 
@@ -43,16 +44,16 @@ Language catalog: [`GET /api/languages`](https://shiftvoice-os.apps.grok.bot/api
 | --- | --- |
 | Streaming TTFA | `1229 ms` |
 | Guardrail violations | `0` |
-| Pytest | `47/47` passing |
+| Pytest | `51/51` passing |
 | Live Telegram webhook | `@shiftvoice_ops_bot` |
 
 ## The 90-second domino
 
-1. **Lie 1 - Kitchen.** “I’ll update the stock sheet after dinner rush.” Loop 1 takes a Hinglish/Tanglish voice note, marks the named dish 86, and can undo a mid-note correction without writing the same stock row twice.
-2. **Lie 2 - Floor.** “I’ll call that 10-person booking back.” Loop 2 reads the live board, refuses the 86’d dish, blocks a 25% discount, and books Koramangala KOR-R4. The rescued table is worth ₹12,000.
-3. **Lie 3 - Close.** “I’ll check the vendor receipt tomorrow.” Loop 3 speaks the owner brief. The FreshCrate morning check and “Do nahi, ek damaged hai” correction sit in the vendor tab.
+1. **Lie 1: Kitchen.** “I’ll update the stock sheet after dinner rush.” Loop 1 takes a Hinglish/Tanglish voice note, marks the named dish 86, and can undo a mid-note correction without writing the same stock row twice.
+2. **Lie 2: Floor.** “I’ll call that 10-person booking back.” Loop 2 reads the live board, refuses the 86’d dish, blocks a 25% discount, and books Koramangala KOR-R4. The rescued table is worth ₹12,000.
+3. **Lie 3: Close.** “I’ll check the vendor receipt tomorrow.” Loop 3 speaks the owner brief. The FreshCrate morning check and “Do nahi, ek damaged hai” correction sit in the vendor tab.
 
-Judges can tap **Judge 60-Second Guided Mode**. Anyone who opens the public board can run kitchen notes, diner calls, scans, translations, and the guided demo under the shared rate-limit quota. Admin reset stays behind `SHIFTVOICE_PASSCODE`.
+Judges can open the live board immediately. Kitchen notes, diner calls, scans, translations, Prism triage, the guided demo, and admin reset stay behind **Unlock Judge Mode**. Enter `SHIFTVOICE_PASSCODE` once per session.
 
 ## Architecture
 
@@ -90,12 +91,12 @@ Required and optional environment variables:
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `SARVAM_API_KEY` | For live Sarvam calls | Enables live Saaras, Sarvam 105B, Bulbul, Mayura, and Document AI |
-| `SHIFTVOICE_PASSCODE` | For admin reset | Unlocks `POST /api/reset` |
+| `SHIFTVOICE_PASSCODE` | For Judge Mode | Unlocks live actions, paid Sarvam calls, Telegram alerts, and `POST /api/reset` |
 | `TELEGRAM_BOT_TOKEN` | Optional | Live Telegram webhook for `@shiftvoice_ops_bot` |
 | `TELEGRAM_ALLOWED_CHAT_IDS` | Optional | Comma-separated chat IDs allowed to update the board |
 | `DATABASE_URL` | Published host | Shared Postgres snapshot |
 
-Without `SARVAM_API_KEY`, fixture buttons and typed demo notes still update the board. Demo mode records ₹0.00.
+Without `SARVAM_API_KEY`, fixture buttons and typed demo notes still update the board after Judge Mode is unlocked. Demo mode records ₹0.00.
 
 Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an accidental leading `bot` prefix. Only allowlisted chat IDs can update the board. On the published app, startup registers `https://shiftvoice-os.apps.grok.bot/api/telegram/webhook`.
 
@@ -111,7 +112,8 @@ Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an a
 | GET | `/api/health` | Liveness, demo vs live Sarvam, Telegram delivery badge |
 | GET | `/api/state` | Shared ops board, causality feed, TTFA, cost |
 | GET | `/api/languages` | Supported Indian languages and English |
-| POST | `/api/loop1` | Kitchen voice note or text. Rate limited. |
+| POST | `/api/auth/unlock` | Unlock Judge Mode for this browser session |
+| POST | `/api/loop1` | Kitchen voice note or text. Requires Judge Mode passcode. Rate limited. |
 | POST | `/api/loop1/midnote` | Mid-note undo-and-replace demo |
 | POST | `/api/loop1/correct` | FreshCrate voice correction |
 | POST | `/api/loop2` | Diner turn with first-audio chunks |
@@ -123,14 +125,16 @@ Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an a
 | POST | `/api/translate` | Same translate call, shorter path |
 | POST | `/api/stockin/scan` | Scan a kitchen delivery slip and update stock |
 | POST | `/api/scan-slip` | Same delivery-slip scan, shorter path |
-| POST | `/api/reset` | Admin reload of seed data. Requires passcode. |
+| POST | `/api/prism-triage` | Sarvam Prism decision triage for a floor note. Requires Judge Mode passcode. |
+| POST | `/api/reset` | Admin reload of seed data. Requires Judge Mode passcode. |
 | POST | `/api/telegram/webhook` | Allowlisted Telegram updates only |
 
 ## Layout
 
-- `app.py` - Flask server, judge rate limits, admin reset
-- `shiftvoice/policy.py` - Loop 2 policy kernel and streaming turns
-- `shiftvoice/corrections.py` - mid-note undo-and-replace
-- `shiftvoice/normalize.py` - post-STT domain normalization
-- `shiftvoice/loops.py` - Loop 1 and Loop 3
-- `shiftvoice/static/index.html` - voice-first causality board
+- `app.py`: Flask server, Judge Mode passcode gate, rate limits, admin reset
+- `shiftvoice/policy.py`: Loop 2 policy kernel and streaming turns
+- `shiftvoice/corrections.py`: mid-note undo-and-replace
+- `shiftvoice/normalize.py`: post-STT domain normalization
+- `shiftvoice/loops.py`: Loop 1 and Loop 3
+- `shiftvoice/sarvam.py`: Sarvam client, including Prism Decisions API
+- `shiftvoice/static/index.html`: voice-first causality board
