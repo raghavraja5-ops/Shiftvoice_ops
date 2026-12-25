@@ -154,6 +154,16 @@ Keep these in English letters because everyone says them that way: shift, leave,
 }
 
 # How a call opens: who it's from and who asked for it. First when that person started the call, then when it went out for them on its own.
+# Earlier calls in a sample restaurant, in the words people used, each line with its English: asking for cover, then a manager asking about advances.
+OLD_CALLS = {
+    "ta-IN": (("நாளைக்கு {w} வர முடியல. {st} shift பாத்துக்க முடியுமாங்க?", "எவ்வளவு கிடைக்கும்?", "₹{rs} extra வரும்ங்க.", "அதுக்கு பதிலா இன்னொரு நாள் leave எடுத்துக்கலாம்ங்க.", "சரி, வரேன்"),
+              ("யாரெல்லாம் advance வாங்கியிருக்காங்க?", "{a} ₹{x}, {b} ₹{y} வாங்கியிருக்காங்க. வேற ஏதாவது பாக்கணுமா?", "இல்ல, போதும்")),
+    "hi-IN": (("कल {w} नहीं आ पा रहे। {st} की shift देख लेंगे क्या?", "कितना मिलेगा?", "₹{rs} extra मिलेंगे।", "इसके बदले किसी और दिन छुट्टी ले सकते हैं।", "ठीक है, आ जाऊँगा"),
+              ("किस-किस ने advance लिया है?", "{a} ने ₹{x} और {b} ने ₹{y} लिए हैं। और कुछ देखना है?", "नहीं, बस इतना ही")),
+    "te-IN": (("రేపు {w} రావడం లేదు. {st} shift చూసుకోగలరా అండి?", "ఎంత వస్తుంది?", "₹{rs} extra వస్తుంది అండి.", "దానికి బదులు ఇంకో రోజు leave తీసుకోవచ్చు అండి.", "సరే, వస్తాను"), None),
+}
+OLD_ENGLISH = (("{w} can't come tomorrow. Can you take the {st} shift?", "What will I get?", "₹{rs} extra.", "You can take another day off for it.", "Okay, I'll come"),
+               ("Who has taken an advance?", "{a} took ₹{x} and {b} took ₹{y}. Anything else?", "No, that's all"))
 HELLO = {
     "en-IN": ("Hi {who}, calling from {place}. {by} asked me to call you.", "Hi {who}, calling from {place}, for {by}."),
     "hi-IN": ("नमस्ते {who} जी, {place} से बोल रहा हूँ। {by} जी ने आपको कॉल करने को कहा है।", "नमस्ते {who} जी, {place} से बोल रहा हूँ, {by} जी की तरफ़ से।"),

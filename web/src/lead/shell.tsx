@@ -5,7 +5,7 @@ import { Link, useLocation } from 'wouter'
 import { useTalk } from '@/call/screen'
 import { cn } from '@/lib/format'
 import { useLive } from '@/lib/live'
-import { SessionContext, useLead } from '@/lib/session'
+import { FRAME, SessionContext, useLead } from '@/lib/session'
 import type { Lang } from '@/lib/types'
 import { Avatar, Button, Mark, notify, Voice } from '@/ui/base'
 
@@ -44,8 +44,7 @@ export function AccountMenu({ wide, leave, label = 'Language', out = 'Switch per
       <Menu.Portal><Menu.Positioner sideOffset={6} align={wide ? 'start' : 'end'} className="z-50"><Menu.Popup className={popup}>
         <Menu.Group><Menu.GroupLabel className="px-3 pt-2 pb-1 text-xs font-medium text-ink-2">{label}</Menu.GroupLabel>
           <Options value={d.me.lang} options={(Object.keys(d.langs) as Lang[]).map(id => ({ id, name: d.langs[id] }))} onChange={lang => void s.post('lang', { lang }).catch(e => notify(e.message))} /></Menu.Group>
-        <Menu.Separator className="mx-3 my-1 h-px bg-line" />
-        <Menu.Item className={item} onClick={leave}>{out}</Menu.Item>
+        {!FRAME && <><Menu.Separator className="mx-3 my-1 h-px bg-line" /><Menu.Item className={item} onClick={leave}>{out}</Menu.Item></>}
       </Menu.Popup></Menu.Positioner></Menu.Portal>
     </Menu.Root>
   )
@@ -68,7 +67,7 @@ export function Shell({ children, leave }: { children: ReactNode; leave: () => v
   const n = (t: Place) => t.to === '/' ? todo : 0
   return (
     <div className="min-h-dvh lg:pl-60">
-      <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col bg-soft p-3 lg:flex">
+      <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col bg-soft px-3 pt-[calc(0.75rem+var(--top))] pb-[calc(0.75rem+var(--bottom))] lg:flex">
         <OutletMenu />
         <nav aria-label="Main" className="mt-6 grid gap-1">{NAV.map(t => { const on = at === t.to; return (
           <Link key={t.to} href={t.to} aria-current={on ? 'page' : undefined} className={cn('press flex h-10 items-center gap-3 rounded-xl px-4 text-sm font-medium', on ? 'bg-well-2' : 'text-ink-2 hover:bg-well hover:text-ink')}><t.Icon weight={on ? 'fill' : 'regular'} className="size-5" /><span className="flex-1">{t.name}</span><Waiting n={n(t)} /></Link>) })}</nav>
@@ -76,8 +75,8 @@ export function Shell({ children, leave }: { children: ReactNode; leave: () => v
       </aside>
       <header className="pt-safe sticky top-0 z-20 border-b border-line bg-canvas lg:hidden"><div className="flex h-16 items-center justify-between gap-4 px-4"><OutletMenu /><AccountMenu leave={leave} /></div><Offline /></header>
       <div className="hidden lg:block"><Offline /></div>
-      <main className="mx-auto w-full max-w-6xl px-4 pt-6 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:px-10 lg:pt-10 lg:pb-16">{children}</main>
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-canvas pb-[env(safe-area-inset-bottom)] lg:hidden"><div className="mx-auto flex h-18 max-w-lg items-stretch px-2">
+      <main className="mx-auto w-full max-w-6xl px-4 pt-6 pb-[calc(7rem+var(--bottom))] lg:px-10 lg:pt-[calc(2.5rem+var(--top))] lg:pb-16">{children}</main>
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-canvas pb-[var(--bottom)] lg:hidden"><div className="mx-auto flex h-18 max-w-lg items-stretch px-2">
         <Tab t={PHONE[0]} on={at === PHONE[0].to} n={todo} /><Tab t={PHONE[1]} on={at === PHONE[1].to} n={0} />
         <button type="button" onClick={() => talk()} aria-label="Talk to ShiftVoice" className="press mx-1 my-auto grid size-14 shrink-0 place-items-center rounded-xl bg-ink text-canvas"><Voice className="size-11 bar-4" /></button>
         <Tab t={PHONE[2]} on={at === PHONE[2].to} n={0} /><Tab t={PHONE[3]} on={at === PHONE[3].to} n={0} />

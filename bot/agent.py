@@ -51,7 +51,8 @@ PROMISE = re.compile(r"\b(i'?ll|i will|let me) (just |quickly )?(ask|check with|
 # Sentences that are only true if something really happened. They're checked before they're spoken.
 CLAIM = re.compile(r"^\W*(done|saved|all set|understood, .* (is|are) (now |also )?(locked|blocked|set))\b|\b(it's|it is|that's|i've|i have|has been|is now|are now) (now |just |all )?(done|saved|confirmed|locked|blocked|set|changed|updated|moved|cancelled|approved)\b"
                    r"|(பதிவு|சேவ்|save|add|change|மாத்தி|சேர்த்து|சேத்து|update)\s?(பண்ணிட்டேன்|பண்ணியாச்சு|பண்ணிட்டோம்|பண்ணிட்டேங்க|ஆயிடுச்சு|ஆகிடுச்சு|யாச்சு|ட்டேன்|ட்டேங்க|டேன்|டுச்சு)|பதிவாயிடுச்சு|சேர்ந்திருக்கா|சேர்ந்துட்டா|சொல்லிட்டேன்|அனுப்பிட்டேன்"
-                   r"|(confirm|save|cancel|पक्का|कन्फर्म|सेव|कैंसल) (हो (गया|गई|चुका|चुकी)|कर (दिया|दी|लिया))|(confirm|save|cancel) (ஆயிடுச்சு|ஆகிடுச்சு|ஆயிருச்சு|ஆயிருக்கு|பண்ணிட்டேன்)|(confirm|save|cancel|ಸೇವ್|ಕನ್ಫರ್ಮ್) (ಆಯ್ತು|ಆಗಿದೆ|ಮಾಡಿದ್ದೀನಿ|ಮಾಡಿದೆ)|(confirm|save|cancel|add|change|సేవ్|కన్ఫర్మ్|యాడ్) (అయింది|అయ్యింది|అయిపోయింది|చేశాను|చేసేశాను|చేసాను)", re.I)
+                   r"|(confirm|save|cancel|पक्का|कन्फर्म|सेव|कैंसल) (हो (गया|गई|चुका|चुकी)|कर (दिया|दी|लिया))|(confirm|save|cancel) (ஆயிடுச்சு|ஆகிடுச்சு|ஆயிருச்சு|ஆயிருக்கு|பண்ணிட்டேன்)|(confirm|save|cancel|ಸೇವ್|ಕನ್ಫರ್ಮ್) (ಆಯ್ತು|ಆಗಿದೆ|ಮಾಡಿದ್ದೀನಿ|ಮಾಡಿದೆ|ಮಾಡಿದ್ದೇನೆ|ಮಾಡ್ದೆ|ಮಾಡ್ಕೊಂಡೆ|ಮಾಡ್ಕೊಂಡಿದ್ದೀನಿ|ಮಾಡ್ಕೊಂಡಿದ್ದೇನೆ)|(confirm|save|cancel|add|change|సేవ్|కన్ఫర్మ్|యాడ్) (అయింది|అయ్యింది|అయిపోయింది|చేశాను|చేసేశాను|చేసాను|చేసుకున్నాను)"
+                   r"|நாளைக்கு (பாக்கலாம்|பார்க்கலாம்|சந்திப்போம்)|कल मिलते|ನಾಳೆ ಸಿಗೋಣ|రేపు కలుద్దాం|\bsee you (tomorrow|then)\b", re.I)
 ASKED = re.compile(r"\bI('ve| have)? (just )?(asked|spoke|spoken|talked|checked with)\b|पूछ लिया|बात कर ली|बात हो गई|கேட்டுட்டேன்|கேட்டேன்|பேசிட்டேன்|ಕೇಳಿದೆ|ಕೇಳಿದ್ದೀನಿ|ಮಾತಾಡಿದೆ|అడిగాను|మాట్లాడాను", re.I)
 WAIT = re.compile(r"\b(one|a) (moment|minute|second|sec)\b|\b(hold on|let me check)\b|एक (मिनट|पल|सेकंड)|ஒரு நிமிஷம்|ಒಂದು ನಿಮಿಷ|ఒక్క నిమిషం|ఒక నిమిషం", re.I)
 
@@ -60,6 +61,12 @@ WAIT = re.compile(r"\b(one|a) (moment|minute|second|sec)\b|\b(hold on|let me che
 PICKUP = set("bolo boliye batao bataiye kaun hello halo speak tell बोलो बोलिए बोल बताओ बताइए कौन हेलो हैलो சொல்லுங்க சொல்லு யாரு ஹலோ ಹೇಳಿ ಹೇಳು ಯಾರು ಹಲೋ చెప్పండి చెప్పు ఎవరు హలో".split())
 YES = set("ஆமாங்க சரிங்க ஓகேங்க வரேங்க ஆம் பண்ணுங்க சேருங்க மாத்துங்க கரெக்ட் எஸ் correct right yes yeah yep yup ya ok okay sure fine done confirm confirmed haan han ha ji theek thik hai pakka chalega aama aam seri sari howdu hau haudu aaytu "
           "हाँ हां हा जी ठीक है ओके पक्का चलेगा बिल्कुल सही கண்டிப்பா ஆமா ஆமாம் சரி ஓகே வரேன் வர்றேன் ಹೌದು ಸರಿ ಓಕೆ ಆಯ್ತು ಬರ್ತೀನಿ ಮಾಡಿ ಖಂಡಿತ అవును సరే సరేనండి ఓకే వస్తాను వస్తా తప్పకుండా చేయండి ఆ హా అవునండి కరెక్ట్ avunu sare that's it please go ahead do".split())
+
+
+# "I'll look after it", the other way people say yes to a shift.
+TAKES = re.compile(r"(பாத்துக்|பார்த்துக்|எடுத்துக்|பண்ற|வர்ற|வர)(கிறேன்|குறேன்|கறேன்|றேன்|ேன்|ென்)|(आ जा|देख लूँ|देख लूं|कर लूँ|कर लूं|संभाल लूँ|संभाल लूं)|(ಬರ್ತೀನಿ|ಮಾಡ್ತೀನಿ|ನೋಡ್ಕೊಳ್ತೀನಿ|ತಗೊಳ್ತೀನಿ)|(వస్తాను|చూసుకుంటాను|చేస్తాను|తీసుకుంటాను)|\b(i'?ll|i will|i can) (come|take|do|be there|manage)\b", re.I)
+# A day off instead of money. Which day is still to be agreed, so a yes to that isn't a yes to extra pay.
+DAY_OFF = re.compile(r"\b(leave|day off|off)\b|छुट्टी|லீவ்|லீவு|விடுமுறை|ರಜೆ|ಲೀವ್|సెలవు|లీవ్", re.I)
 
 
 # Words that usually mean "change something". When one is heard, the agent is reminded that only a tool changes anything.
@@ -229,6 +236,9 @@ class Agent:
             out.append(f"Usual hours at {OUTLETS[o]}: " + "; ".join(f"{k} {when(h)}, at least {h['need']}" for k in NEED[o] for h in [engine.hours(ws, o, k)]) + ".")
             m = month(ws, o)
             out.append(f"{OUTLETS[o]} in the last 30 days: {m['covered']} missing shifts covered, {m['empty'] or 'none'} left empty, {rs(m['extra'])} extra pay, {m['days']} days off given.")
+        out.append("In charge: " + ", ".join(f"{x['name']} ({'owner' if x['role'] == 'owner' else 'manager at ' + OUTLETS[x['outlet']]})" for x in names.values() if x["role"] != "staff") + ".")
+        if access.can(self.p, "calls.all") and (cs := db().rows("select person,max(at) at from calls where ws=? and kind='talk' and state='done' and person!=? and log!='[]' group by person order by at desc limit 6", ws, self.p["id"])):
+            out.append("They can ask what anyone said on a call, and what_was_said reads it out. Calls the team started lately: " + ", ".join(f"{nm(c['person'])} {day_name(dt.datetime.fromtimestamp(c['at'], engine.IST).date().isoformat())}" for c in cs) + ".")
         r = engine.rules(ws)
         out.append(("Limits. This person owns the restaurant, so change any of these with a tool as soon as they ask" if self.p["role"] == "owner" else "Limits set by the owner") + f": up to {rs(r['max_extra'])} extra per shift, {r['min_rest']} hours of rest, the weekdays nobody can take off in exchange are only {' and '.join(DAYS[i] for i in r['no_off']) or 'none'}, at most {r['max_covers']} extra shifts a person in 30 days, {r['paid_leaves']} missed shifts a month still paid, tomorrow's team is checked at {engine.hour(r['check_at'] * 60)}, {'calling starts as soon as someone cannot come' if r['auto'] else 'the manager starts the calling'}, {'no calls from 10 pm to 7 am' if r['quiet'] else 'calls can go out at night'}.")
         for x in db().rows("select a.*, p.name from asks a join people p on p.id=a.person where a.ws=? and a.state='pending' order by a.at", ws):
@@ -287,7 +297,7 @@ class Agent:
         said = [m["content"].strip() for m in self.msgs if m["role"] == "assistant" and m.get("content")]
         last = self.lately("user")
         out = [f"Reply in {LANGS[self.lang][0]}" + ("." if self.lang == "en-IN" else f", in {LANGS[self.lang][1]} script.")]
-        if said and said[-1].endswith("?") and (last.strip().endswith("?") or len(said) > 1 and said[-2].endswith("?")) and not self.staged and self.turn:
+        if said and said[-1].endswith("?") and (last.strip().endswith("?") or len(said) > 1 and said[-2].endswith("?")) and not self.staged and self.turn and self.agreed != self.turn and not (self.msgs and self.msgs[-1]["role"] == "tool"):
             out.append("They remember what you asked. This time only answer them and stop: no question, and don't bring up the shift again.")
         if self.p["role"] != "staff" and CHANGE.search(last) and self.msgs and self.msgs[-1]["role"] == "user" and not self.msgs[-1]["content"].startswith("["):
             out.append("They may have just asked for a change or given a detail. If so, call the tool for it now, with exactly what they said, before you say anything." + (" You're adding a new person: call add_person with any detail in their last words." if self.form else ""))
@@ -314,7 +324,7 @@ class Agent:
             self.hello = hello
             return f"They've just picked up, and you've said: \"{hello}\" Carry on from there, without greeting them or saying who you are again. Tell them why you called: {ask}. One or two short sentences."
         if self.p["role"] == "staff":
-            return "They've just opened the call. Greet them warmly by name and ask how you can help, like someone who knows them. Don't ask how they are. One sentence."
+            return "They've just opened the call. Greet them warmly by name and ask what they need, like someone who knows them. Don't say \"how can I help\", and don't ask how they are. One sentence."
         return "They've just opened the call. If something needs them now, tell them that one thing. If not, say in one sentence how tomorrow looks. Don't list anything else."
 
     # ---------- memory of the conversation ----------
@@ -384,6 +394,8 @@ class Agent:
         k = self.call["kind"]
         if k == "talk" and self.done:
             db().run("update calls set said=? where id=?", ". ".join(x[0].upper() + x[1:] for x in self.done)[:400], self.call["id"])
+        if any(json.loads(i)[0] == "take" for i in self.staged):
+            return  # They'd said yes and the line dropped before they confirmed the details. That isn't a no.
         if self.turn and k != "talk" and not db().one("select outcome from calls where id=?", self.call["id"])["outcome"]:
             try:
                 self.outcome(k)
@@ -454,6 +466,8 @@ class Agent:
             c = self.cards.pop(0)
             if c:
                 yield "card", c
+        if self.takes():
+            yield from self.use([{"id": "t0", "name": "take_shift", "args": json.dumps({"kind": "extra"})}], "")
         if self.adding() and (a := self.fill()) is not None:
             tools = [t for t in tools if t["function"]["name"] != "add_person"]
             r = self.use([{"id": "f0", "name": "add_person", "args": json.dumps(a, ensure_ascii=False)}], "")
@@ -504,6 +518,8 @@ class Agent:
                     fix += f" You were about to answer in the wrong language or with letters from another script: \"{held.strip()[:200]}\". Say the same thing in {own[0]}" + ("" if self.lang == "en-IN" else f", written in {own[1]} script") + "."
                     if text:
                         self._add(text)
+                        fix += f" You've already said \"{text.strip()[-160:]}\", so carry on from there and don't repeat it."
+                        yield "text", " "
                     continue
                 held = speech.local(speech.into(held, self.lang), self.lang)
                 text += held
@@ -513,9 +529,12 @@ class Agent:
                     fix = f" You were about to say \"{held.strip()[:200]}\". That isn't true: nothing was saved and you spoke to nobody. Use the right tool now if they clearly agreed or asked for a change. Otherwise ask them plainly."
                     if text:
                         self._add(text)
+                        fix += f" You've already said \"{text.strip()[-160:]}\", so carry on from there and don't repeat it."
+                        yield "text", " "
                     continue
                 if fix:  # It insisted. Say only the part that's true, if there is one.
-                    held = "".join(x for x in re.findall(r".+?(?:[.!?।]+(?=\s|$)|\n|$)\s*", held) if not self.doubtful(x)) or held
+                    parts = re.findall(r".+?(?:[.!?।]+(?=\s|$)|\n|$)\s*", held)
+                    held = "".join(x for x in parts if not self.doubtful(x)) or ("" if text else "".join(x for x in parts if not re.search(r"\b[a-z]+_[a-z]", x)) or held)
                 text += held
                 yield "text", held
             if not text.strip() and not calls:
@@ -546,6 +565,14 @@ class Agent:
             self.msgs.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(r, ensure_ascii=False)})
             if r.get("card"):
                 yield "card", r["card"]
+
+    def takes(self):
+        """They've just said yes to the shift itself. Setting it up isn't left to the model: next, they're asked to confirm the time and the pay."""
+        text = self.lately("user")
+        w = [x.strip(".,!?।'\"").lower() for x in text.split()]
+        return bool(self.call["kind"] == "cover" and self.turn and not self.staged and not self.done and self.agreed != self.turn and self.msgs[-1]["role"] == "user" and 0 < len(w) <= 8 and "?" not in text and not re.search(r"\d", text)
+                    and not any(x in PICKUP for x in w) and (all(x in YES for x in w if x) or TAKES.search(text) and self.coming(engine.shift(self.p["ws"], self.call["shift"])["day"]) == "COMING")
+                    and not DAY_OFF.search(self.lately("assistant")))
 
     def adding(self):
         """True while a new person's details are being given, so each answer goes into the form before anything is said."""
@@ -875,7 +902,7 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         if not c:
             raise Refuse(f"There's no call with {x['name']} that you can read.")
         s = c["shift"] and db().one("select * from shifts where id=?", c["shift"])
-        return {"when": f"{max(1, round((time.time() - c['at']) / 60))} minutes ago", "about": f"{station(s)} {day_name(s['day'])}" if s else f"a call {x['name']} started", "what_was_said": [("caller: " if y["who"] == "bot" else f"{x['name']}: ") + (y.get("en") or y["text"])[:200] for y in js(c["log"], [])[-12:]],
+        return {"when": (f"{m} minutes ago" if (m := max(1, round((time.time() - c["at"]) / 60))) < 90 else day_name(dt.datetime.fromtimestamp(c["at"], engine.IST).date().isoformat())), "about": f"{station(s)} {day_name(s['day'])}" if s else f"a call {x['name']} started", "what_was_said": [("caller: " if y["who"] == "bot" else f"{x['name']}: ") + (y.get("en") or y["text"])[:200] for y in js(c["log"], [])[-12:]],
                 "next": "Tell them the gist in one or two short sentences."}
 
     def do_look_roster(self, day="tomorrow"):

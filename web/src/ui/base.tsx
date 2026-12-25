@@ -87,7 +87,7 @@ export function Sheet({ open, onClose, title, note, children, footer }: { open: 
         <Drawer.Backdrop className="fixed inset-0 z-40 bg-ink opacity-[calc(0.4*(1-var(--drawer-swipe-progress)))] transition-opacity duration-300 ease-drawer data-ending-style:opacity-0 data-starting-style:opacity-0 data-swiping:duration-0" />
         <Drawer.Viewport className="fixed inset-0 z-50 flex items-end justify-center lg:items-stretch lg:justify-end">
           <Drawer.Popup ref={popup} initialFocus={popup}
-            className="flex max-h-[calc(100dvh-2.5rem)] w-full flex-col rounded-t-2xl bg-canvas outline-none [transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-300 ease-drawer data-ending-style:duration-200 data-ending-style:[transform:translateY(100%)] data-starting-style:[transform:translateY(100%)] data-swiping:select-none data-swiping:duration-0 sm:max-w-lg lg:max-h-none lg:w-[28rem] lg:rounded-none lg:[transform:translateX(var(--drawer-swipe-movement-x))] lg:data-ending-style:[transform:translateX(100%)] lg:data-starting-style:[transform:translateX(100%)]">
+            className="flex max-h-[calc(100dvh-2.5rem-var(--top))] w-full flex-col rounded-t-2xl bg-canvas outline-none [transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-300 ease-drawer data-ending-style:duration-200 data-ending-style:[transform:translateY(100%)] data-starting-style:[transform:translateY(100%)] data-swiping:select-none data-swiping:duration-0 sm:max-w-lg lg:max-h-none lg:w-[28rem] lg:rounded-none lg:pt-[var(--top)] lg:[transform:translateX(var(--drawer-swipe-movement-x))] lg:data-ending-style:[transform:translateX(100%)] lg:data-starting-style:[transform:translateX(100%)]">
             <div aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-well-2 lg:hidden" />
             <div className="flex shrink-0 items-start gap-4 p-5 lg:p-6">
               <div className="min-w-0 flex-1"><Drawer.Title className="text-2xl">{title}</Drawer.Title>{note && <Drawer.Description className="mt-1 text-ink-2">{note}</Drawer.Description>}</div>
@@ -125,7 +125,7 @@ export const notify = (title: string) => { toasts.add({ title, timeout: 4000 }) 
 export function Toasts() {
   return (
     <Toast.Provider toastManager={toasts} limit={1}>
-      <Toast.Portal><Toast.Viewport className="fixed inset-x-4 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-90 mx-auto max-w-sm lg:bottom-6"><ToastList /></Toast.Viewport></Toast.Portal>
+      <Toast.Portal><Toast.Viewport className="fixed inset-x-4 bottom-[calc(6rem+var(--bottom))] z-90 mx-auto max-w-sm lg:bottom-6"><ToastList /></Toast.Viewport></Toast.Portal>
     </Toast.Provider>
   )
 }

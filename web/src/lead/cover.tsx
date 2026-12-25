@@ -12,7 +12,7 @@ export function Transcript({ lines, className }: { lines: Line[]; className?: st
   return (
     <div className={cn('grid gap-4', className)}>{lines.map((l, i) => (
       <div key={i} className={cn('enter max-w-[90%]', l.who === 'them' && 'justify-self-end text-right')}>
-        <p className={cn('inline-block rounded-2xl px-4 py-3 text-left', l.who === 'bot' ? 'bg-well' : 'bg-ink text-canvas')} lang={l.lang}>{l.text}</p>
+        <p className={cn('inline-block rounded-2xl px-4 py-3 text-left', l.who === 'bot' ? 'bg-well' : 'bg-ink text-canvas')} lang={l.lang}><span className="sr-only">{l.who === 'bot' ? 'Caller: ' : 'Them: '}</span>{l.text}</p>
         {l.en && <p className="mt-1 px-1 text-sm text-ink-2">{l.en}</p>}
       </div>))}
     </div>

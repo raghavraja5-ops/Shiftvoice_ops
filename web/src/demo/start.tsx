@@ -1,30 +1,27 @@
 import { useState } from 'react'
-import { Link } from 'wouter'
+import { useLocation } from 'wouter'
 import { useAction } from '@/lib/live'
-import { demo } from '@/lib/session'
-import type { DemoPerson } from '@/lib/types'
-import { Avatar, Button, Mark, Panel, Problem, Row, Section, Voice } from '@/ui/base'
+import { demo, PLACES } from '@/lib/session'
+import type { DemoPerson, Place } from '@/lib/types'
+import { Avatar, Button, Choice, Mark, Panel, Problem, Row, Section } from '@/ui/base'
+
+const ABOUT: Record<Place, string> = { erode: 'A Tamil mess with two outlets. Everyone speaks Tamil.', dhaba: 'A North Indian dhaba with two outlets. The team speaks Hindi, Tamil, Telugu and Kannada.' }
 
 export function StartPage({ enter, note }: { enter: (p: DemoPerson) => void; note: string | null }) {
-  const [d, setD] = useState(demo.get), a = useAction(), start = () => a.run('demo', async () => setD(await demo.start()))
-  if (!d) return (
-    <main className="grid min-h-dvh grid-rows-[minmax(12rem,34dvh)_1fr] lg:grid-cols-2 lg:grid-rows-1">
-      <div aria-hidden className="grid place-items-center overflow-hidden bg-ink lg:order-2"><Voice className="voice-ring bar-16 size-auto lg:bar-36 [&>i:nth-child(1)]:bg-counter [&>i:nth-child(2)]:bg-kitchen [&>i:nth-child(3)]:bg-service [&>i:nth-child(4)]:bg-cleaning" /></div>
-      <div className="flex flex-col justify-between gap-10 px-5 pt-8 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:px-10 lg:p-12">
-        <p className="text-xl font-medium">ShiftVoice</p>
-        <div className="grid max-w-xl gap-8"><div className="grid gap-4"><h1 className="text-3xl lg:text-4xl">Every shift covered, every rupee remembered</h1><p className="max-w-[44ch] text-ink-2 lg:text-xl">When someone can’t come, ShiftVoice calls the team, agrees the terms and updates the roster.</p></div>
-          <div className="grid gap-2 sm:flex"><Button look="primary" busy={!!a.busy} onClick={start}>Open Erode Mess</Button><Button render={<Link href="/demo" />} nativeButton={false}>Manager and phone side by side</Button></div><Problem>{note ?? a.error}</Problem></div>
-      </div>
-    </main>
-  )
-  const staff = d.people.filter(p => p.role === 'staff')
-  const groups: [string, DemoPerson[]][] = [['Owner and managers', d.people.filter(p => p.role !== 'staff').reverse()], ...[...new Set(staff.map(p => p.outlet))].map((o): [string, DemoPerson[]] => [`${o} team`, staff.filter(p => p.outlet === o)])]
+  const [place, setPlace] = useState(demo.at), [d, setD] = useState(demo.get), a = useAction(), [, go] = useLocation()
+  const pick = (p: Place) => { setPlace(p); demo.open(p); setD(demo.get(p)) }, start = () => a.run('new', async () => setD(await demo.start(place)))
+  const staff = d?.people.filter(p => p.role === 'staff') ?? []
+  const groups: [string, DemoPerson[]][] = d ? [['Owner and managers', d.people.filter(p => p.role !== 'staff').reverse()], ...[...new Set(staff.map(p => p.outlet))].map((o): [string, DemoPerson[]] => [`${o} team`, staff.filter(p => p.outlet === o)])] : []
   return (
-    <main className="mx-auto grid max-w-6xl gap-10 px-4 pt-[calc(1.5rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))] lg:px-10 lg:pt-12">
-      <div className="grid gap-6"><Mark /><h1 className="text-3xl">Who are you today?</h1></div>
+    <main className="mx-auto grid max-w-6xl gap-10 px-4 pt-[calc(1.5rem+var(--top))] pb-[calc(2rem+var(--bottom))] lg:px-10 lg:pt-12">
+      <div className="flex items-center justify-between gap-4"><p className="flex items-center gap-3 font-medium"><Mark />ShiftVoice</p><Button size="sm" onClick={() => go('/intro')}>How it works</Button></div>
       <Problem>{note ?? a.error}</Problem>
-      <div className="grid items-start gap-10 lg:grid-cols-3 lg:gap-6">{groups.map(([t, ps]) => <Section key={t} title={t}><Panel>{ps.map(p => <Row key={p.key} onClick={() => enter(p)} lead={<Avatar name={p.name} />} title={p.name} sub={p.role === 'staff' ? p.title : `${p.role_name}, ${p.outlet}`} />)}</Panel></Section>)}</div>
-      <div className="grid gap-2 sm:flex"><Button render={<Link href="/demo" />} nativeButton={false}>Manager and phone side by side</Button><Button look="plain" busy={!!a.busy} onClick={start}>Start again with a fresh copy</Button></div>
+      <div className="grid max-w-xl gap-6"><h1 className="text-2xl lg:text-3xl">Try a sample restaurant</h1>
+        <div className="grid gap-3"><Choice label="Restaurant" options={PLACES} value={place} onChange={v => pick(v as Place)} /><p className="text-ink-2">{ABOUT[place]}</p></div>
+        <div className="grid gap-2 sm:flex"><Button look="primary" onClick={() => go('/demo')}>Open {PLACES.find(x => x.id === place)!.name}</Button>{!d && <Button busy={!!a.busy} onClick={start}>Use it as one person</Button>}</div></div>
+      {d && <Section title="Or use it as one person" aside={<Button size="sm" look="plain" busy={!!a.busy} onClick={start}>Start again</Button>}>
+        <div className="grid items-start gap-8 lg:grid-cols-3 lg:gap-6">{groups.map(([t, ps]) => <div key={t} className="grid gap-3"><h3 className="text-sm text-ink-2">{t}</h3><Panel>{ps.map(p => <Row key={p.key} onClick={() => enter(p)} lead={<Avatar name={p.name} />} title={p.name} sub={p.role === 'staff' ? `${p.title}, ${p.lang}` : `${p.role_name}, ${p.outlet}`} />)}</Panel></div>)}</div>
+      </Section>}
     </main>
   )
 }

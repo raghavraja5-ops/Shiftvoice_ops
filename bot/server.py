@@ -230,7 +230,7 @@ def ringing():
     o = p["outlet"]
     last = db().one("select c.* from covers c join ws w on w.id=c.ws where c.ws=? and c.at>=w.created and c.state!='dropped' order by c.at desc", p["ws"])
     name = lambda i: (db().one("select name from people where id=?", i) or {}).get("name")  # noqa: E731
-    return jsonify(cover=last and {"state": last["state"], "for": name(engine.shift(p["ws"], last["shift"])["was"]), "by": name(last["person"])}, calls=[{"person": c["person"].split(".")[-1], "id": c["id"], "state": c["state"]} for c in db().rows("select * from calls where ws=? and state in ('ringing','live') and kind!='talk' order by at", p["ws"]) if o in (None, c["outlet"])])
+    return jsonify(cover=last and {"state": last["state"], "for": name(engine.shift(p["ws"], last["shift"])["was"]), "by": name(last["person"])}, calls=[{"person": c["person"].split(".")[-1], "id": c["id"], "state": c["state"]} for c in db().rows("select * from calls where ws=? and state in ('ringing','live') order by at", p["ws"]) if o in (None, c["outlet"])])
 
 
 class Hung(Response):

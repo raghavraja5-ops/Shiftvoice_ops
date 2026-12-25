@@ -22,6 +22,8 @@ def call(c, full=False):
     by = engine.asked_by(c)[0] if c["kind"] != "talk" else None
     if by:
         out["by"] = by["name"]
+    else:  # a call someone started is known by the first thing they said
+        out["about"] = next((x.get("en") or x["text"] for x in js(c["log"], []) if x["who"] == "them"), None)
     if s:
         out["shift"] = shift(s)
     if full:

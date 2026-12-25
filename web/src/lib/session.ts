@@ -1,7 +1,10 @@
 import { createContext, useContext } from 'react'
 import { api, saved } from './api'
 import { LiveStore } from './live'
-import type { CrewState, Demo, LeadState, State } from './types'
+import type { CrewState, Demo, LeadState, Place, State } from './types'
+
+/** The person shown inside one of the drawn devices of the demo. Nobody can switch there. */
+export const FRAME = new URLSearchParams(location.search).get('as')
 
 /** One signed-in person on this screen: their live data and everything they can do. */
 export class Session {
@@ -22,9 +25,14 @@ export const SessionContext = createContext<{ s: Session; d: State } | null>(nul
 export const useLead = () => useContext(SessionContext) as { s: Session; d: LeadState }
 export const useCrew = () => useContext(SessionContext) as { s: Session; d: CrewState }
 
-const KEY = 'sv.demo4'
+const KEY = 'sv.demo5', AT = 'sv.place', all = () => saved.get<Partial<Record<Place, Demo>>>(KEY) ?? {}, at = () => saved.get<Place>(AT) ?? 'erode'
+export const PLACES: { id: Place; name: string }[] = [{ id: 'erode', name: 'Erode Mess' }, { id: 'dhaba', name: 'Delhi Dhaba' }]
+/** The sample restaurants this browser has opened, each kept as it was left. */
 export const demo = {
-  get: () => saved.get<Demo>(KEY),
-  clear: () => saved.set(KEY, null),
-  async start() { const d = await api<Demo>('demo', {}); saved.set(KEY, d); return d! },
+  at,
+  get: (place: Place = at()): Demo | null => all()[place] ?? null,
+  of: (token: string): Demo | null => Object.values(all()).find(d => d.people.some(p => p.token === token)) ?? null,
+  open: (place: Place) => saved.set(AT, place),
+  clear: () => saved.set(KEY, { ...all(), [at()]: undefined }),
+  async start(place: Place = at()): Promise<Demo> { const d = (await api<Demo>('demo', { place }))!; saved.set(AT, place); saved.set(KEY, { ...all(), [place]: d }); return d },
 }

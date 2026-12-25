@@ -21,8 +21,8 @@ export function CallLayer({ children, auto }: { children: ReactNode; auto?: bool
   return (
     <Talk value={talk}>
       <div id="app">{children}</div>
-      {ring && <Ringing ring={ring} lang={d.me.lang} quiet={!!auto} answer={() => start(ring)} decline={() => { setGone(ring.id); void s.act('reject', { id: ring.id }).catch(() => {}) }} />}
-      {live && <InCall c={live.c} ring={live.ring} lang={d.me.lang} close={close} />}
+      {ring && <Ringing ring={ring} from={d.restaurant} lang={d.me.lang} quiet={!!auto} answer={() => start(ring)} decline={() => { setGone(ring.id); void s.act('reject', { id: ring.id }).catch(() => {}) }} />}
+      {live && <InCall c={live.c} ring={live.ring} from={d.restaurant} lang={d.me.lang} close={close} />}
     </Talk>
   )
 }
@@ -36,20 +36,20 @@ const Stage = ({ children, label }: { children: ReactNode; label: string }) => {
   }, [])
   return (
     <div ref={box} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className="enter fixed inset-0 z-80 flex justify-center overflow-clip bg-ink text-canvas outline-none">
-      <div className="pt-safe relative flex h-full w-full max-w-lg flex-col px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">{children}</div>
+      <div className="pt-safe relative flex h-full w-full max-w-lg flex-col px-5 pb-[calc(1.25rem+var(--bottom))]">{children}</div>
     </div>
   )
 }
 const what = (r: Call, lang: Lang) => r.shift && { title: `${stationName(lang, r.shift.station, r.shift.name)}`, time: hours(r.shift) }
 
-function Ringing({ ring, lang, quiet, answer, decline }: { ring: Call; lang: Lang; quiet: boolean; answer: () => void; decline: () => void }) {
+function Ringing({ ring, from, lang, quiet, answer, decline }: { ring: Call; from: string; lang: Lang; quiet: boolean; answer: () => void; decline: () => void }) {
   const w = WORDS[lang], about = what(ring, lang)
   useEffect(() => quiet ? undefined : ringing(), [quiet])
   return (
-    <Stage label={`ShiftVoice ${w.calling}`}>
+    <Stage label={`${from} ${w.calling}`}>
       <div className="flex flex-1 flex-col justify-center gap-10">
         <Voice className="voice-ring bar-12 h-32 w-auto justify-start" />
-        <div><h1 className="text-3xl">ShiftVoice</h1><p className="mt-1 text-xl text-canvas/70">{w.calling}</p></div>
+        <div><h1 className="text-3xl">{from}</h1><p className="mt-1 text-xl text-canvas/70">{w.calling}{ring.by && `, ${w.by.replace('{n}', ring.by)}`}</p></div>
         {about && <div className={cn('rounded-2xl p-5 text-ink', tint(ring.shift!.station))}><p className="text-xl font-medium">{about.title}</p><p>{ring.shift!.label === 'tomorrow' ? w.tomorrow : ring.shift!.label === 'today' ? w.today : ring.shift!.label}, {about.time}</p></div>}
       </div>
       <div className="grid grid-cols-2 gap-3">
@@ -61,7 +61,7 @@ function Ringing({ ring, lang, quiet, answer, decline }: { ring: Call; lang: Lan
 }
 const CALL = 'press flex h-14 items-center justify-center gap-2 rounded-xl px-3 font-medium'
 
-function InCall({ c, ring, lang, close }: { c: LiveCall; ring: Call | null; lang: Lang; close: () => void }) {
+function InCall({ c, ring, from, lang, close }: { c: LiveCall; ring: Call | null; from: string; lang: Lang; close: () => void }) {
   const v = useSyncExternalStore(c.subscribe, c.get), w = WORDS[lang], about = ring && what(ring, lang)
   const orb = useRef<HTMLSpanElement>(null), list = useRef<HTMLDivElement>(null), [text, setText] = useState('')
   useEffect(() => {
@@ -76,11 +76,12 @@ function InCall({ c, ring, lang, close }: { c: LiveCall; ring: Call | null; lang
   const over = v.phase === 'ended'
   const status = over ? w.ended : !v.mic && v.phase === 'listening' ? w.noMic : v.muted && v.phase === 'listening' ? w.mute : w[v.phase as 'listening']
   return (
-    <Stage label="ShiftVoice">
+    <Stage label={from}>
       <header className="flex items-center gap-4 pt-5 pb-4">
         <Voice ref={orb} className={cn('bar-4 size-14 rounded-2xl bg-canvas text-ink', v.phase === 'thinking' && 'voice-think', over && 'opacity-40')} />
-        <div className="min-w-0 flex-1"><p className="font-medium">{about ? `${about.title}, ${about.time}` : 'ShiftVoice'}</p><p role="status" className="text-sm text-canvas/70">{status}</p></div>
+        <div className="min-w-0 flex-1"><p className="font-medium">{about ? `${about.title}, ${about.time}` : from}</p><p role="status" className="text-sm text-canvas/70">{status}</p></div>
       </header>
+      {v.readers.length > 0 && <p className="border-t border-canvas/15 py-2 text-xs text-canvas/70">{w.readers.replace('{n}', v.readers.join(', '))}</p>}
       <div ref={list} className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-canvas/15">
         <div className="mt-auto grid gap-4 py-5">
           {v.lines.map((l, i) => <p key={`${i}${l.who}`} className={cn('enter max-w-[88%] text-pretty', l.who === 'bot' ? 'text-xl' : 'justify-self-end rounded-2xl bg-canvas/12 px-4 py-3', l.who === 'bot' && i < v.lines.length - 2 && 'text-canvas/60')}>{l.text}</p>)}

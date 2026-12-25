@@ -7,6 +7,7 @@
 @font-face { font-family: "Anek"; font-weight: 100 800; font-display: swap; src: url("@fontsource-variable/anek-devanagari/files/anek-devanagari-devanagari-wght-normal.woff2") format("woff2"); unicode-range: U+900-97F, U+1CD0-1CF9, U+200C-200D, U+25CC, U+A830-A839, U+A8E0-A8FF; }
 @font-face { font-family: "Anek"; font-weight: 100 800; font-display: swap; src: url("@fontsource-variable/anek-tamil/files/anek-tamil-tamil-wght-normal.woff2") format("woff2"); unicode-range: U+964-965, U+B82-BFA; }
 @font-face { font-family: "Anek"; font-weight: 100 800; font-display: swap; src: url("@fontsource-variable/anek-kannada/files/anek-kannada-kannada-wght-normal.woff2") format("woff2"); unicode-range: U+C80-CF3; }
+@font-face { font-family: "Anek"; font-weight: 100 800; font-display: swap; src: url("@fontsource-variable/anek-telugu/files/anek-telugu-telugu-wght-normal.woff2") format("woff2"); unicode-range: U+C00-C7F; }
 
 /*
  * Flat: colour and hairlines separate things, never shadows.
@@ -59,7 +60,12 @@
 }
 
 @layer base {
-  :root { color-scheme: light; }
+  /* What the phone's own edges take up. Inside the demo's drawn devices there are no real edges, so they're set here. */
+  :root { color-scheme: light; --top: env(safe-area-inset-top, 0px); --bottom: env(safe-area-inset-bottom, 0px); }
+  :root[data-frame="phone"] { --top: 54px; --bottom: 22px; }
+  :root[data-frame="tablet"] { --top: 28px; --bottom: 14px; }
+  [data-frame] ::-webkit-scrollbar { display: none; }
+  [data-frame], [data-frame] * { scrollbar-width: none; }
   * { -webkit-tap-highlight-color: transparent; border-color: var(--color-line); }
   html { background: var(--color-canvas); overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
   body { background: var(--color-canvas); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
@@ -75,7 +81,7 @@
 }
 
 /* Indian scripts reach further above and below the line, so their headings need more room at any size. */
-:is(:lang(hi), :lang(ta), :lang(kn)) :is(h1, h2, h3) { line-height: 1.4; letter-spacing: 0; }
+:is(:lang(hi), :lang(ta), :lang(te), :lang(kn)) :is(h1, h2, h3) { line-height: 1.4; letter-spacing: 0; }
 
 @utility figure { font-weight: 500; letter-spacing: -0.045em; }
 @utility press {
@@ -88,13 +94,19 @@
   &:active:not(:disabled) { background-color: var(--color-well); }
   &:focus-visible { outline-offset: -2px; }
 }
-@utility pb-safe { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
-@utility pt-safe { padding-top: env(safe-area-inset-top); }
+@utility pb-safe { padding-bottom: max(1rem, var(--bottom)); }
+@utility pt-safe { padding-top: var(--top); }
 @utility no-bar { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
 @utility enter {
   transition: opacity 220ms var(--ease-out), translate 220ms var(--ease-out);
   @starting-style { opacity: 0; translate: 0 6px; }
 }
+
+/* The intro's one moving part: a call plays out line by line, then the empty shift fills. Without motion, both are simply there. */
+@utility step { animation: step 320ms var(--ease-out) both; }
+@utility step-fill { animation: fill 600ms cubic-bezier(0.16, 1, 0.3, 1) 3000ms both; }
+@keyframes step { from { opacity: 0; transform: translateY(8px); } }
+@keyframes fill { from { opacity: 0; clip-path: inset(0 100% 0 0 round 1rem); } 1% { opacity: 1; } to { clip-path: inset(0 0 0 0 round 1rem); } }
 
 /* The mark, alive: its four bars follow the voice on the line. Whole pixels keep them sharp. */
 @utility voice {
@@ -115,5 +127,5 @@
 @utility placeholder-bar { background: var(--color-well); border-radius: 0.5rem; animation: placeholder 1.6s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }

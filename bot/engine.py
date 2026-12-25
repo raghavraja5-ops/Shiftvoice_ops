@@ -5,7 +5,7 @@ import json
 import time
 
 from . import access, push
-from .config import LANGS, NEED, OUTLETS, PLACES, QUIET, RING, RULES, STATIONS
+from .config import HELLO, LANGS, NEED, OLD_CALLS, OLD_ENGLISH, OUTLETS, PLACES, QUIET, RING, RULES, SPELT, STATIONS
 from .store import bump, db, js, new_id
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -138,6 +138,7 @@ def create_demo(which="erode"):
                 _add(ws, s[1], iso(off), s[2], f"{ws}.{s[0]}", state)
         for who, by, off, kind, rs in at.past:
             _past(ws, who, by, off, kind, rs)
+        _asked(ws, at)
         s = db().one("select * from shifts where ws=? and person=? and day<? order by day desc", ws, f"{ws}.{at.short}", iso(-2))
         if s:
             db().run("update shifts set state='absent' where id=?", s["id"])
@@ -181,6 +182,30 @@ def _past(ws, who, by, off, kind, rs):
     deal = {"kind": kind, "rupees": rs, "day": iso(off + 3) if kind == "day_off" else None}
     db().put("covers", id=c, ws=ws, outlet=s["outlet"], shift=i, state="covered", cap=1500, people="[]", at=at, done_at=at + 95, person=b, deal=json.dumps(deal))
     db().put("ledger", id=new_id(), ws=ws, outlet=s["outlet"], person=b, kind=kind, amount=rs, day=deal["day"] or day, note=f"Covered {STATIONS[s['station']][0].lower()}", state="agreed", at=at + 95)
+    p, m = db().one("select * from people where id=?", b), _manager(ws, s["outlet"])
+    words, say = {"w": db().one("select name from people where id=?", w)["name"], "st": STATIONS[s["station"]][0].lower(), "rs": f"{rs:,}", "who": p["name"], "by": m["name"], "place": PLACES[place(ws).id].name}, lambda x: x[:2] + (x[2] if kind == "extra" else x[3], x[4])
+    lines = [(HELLO[lang][1] + " " + x[0], *x[1:]) for lang, x in ((p["lang"], say(OLD_CALLS[p["lang"]][0])), ("en-IN", say(OLD_ENGLISH[0])))]
+    _call(ws, p, lines, words, at + 40, 55, ("bot", "them", "bot", "them"), kind="cover", cover=c, shift=i, outcome="yes")
+
+
+def _asked(ws, at):
+    """The manager where most of the sample happens once asked who had taken an advance."""
+    star = next(p for p in at.people if p[0] == at.star)
+    m = _manager(ws, star[3])
+    (a, x), (b, y) = [(next(p[1] for p in at.people if p[0] == who), f"{rs:,}") for who, rs, _, state in at.advances if state == "agreed" and any(p[0] == who and p[3] == star[3] for p in at.people)][:2]
+    _call(ws, m, [OLD_CALLS[m["lang"]][1], OLD_ENGLISH[1]], {"a": a, "x": x, "b": b, "y": y}, dt.datetime.combine(today() - dt.timedelta(3), dt.time(11, 20), now().tzinfo).timestamp(), 24, ("them", "bot", "them"), kind="talk")
+
+
+def _manager(ws, outlet):
+    return db().one("select * from people where ws=? and outlet=? and role='manager'", ws, outlet)
+
+
+def _call(ws, p, lines, words, at, seconds, who, **more):
+    """One finished call of the sample, with names in the script of the person who was on it."""
+    own = {k: SPELT.get(v, {}).get(p["lang"], v) for k, v in words.items()}
+    own["place"] = place(ws).own.get(p["lang"], place(ws).name)
+    log = [{"who": w, "text": a.format(**own), "lang": p["lang"], "en": b.format(**words)} for w, a, b in zip(who, *lines)]
+    db().put("calls", id=new_id(), ws=ws, outlet=p["outlet"], person=p["id"], state="done", at=at, answered=at + 6, ended=at + 6 + seconds, log=json.dumps(log, ensure_ascii=False), **more)
 
 
 # ---------- who can cover, and on what terms ----------

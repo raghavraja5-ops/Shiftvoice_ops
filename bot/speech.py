@@ -320,6 +320,8 @@ def local(text, lang):
             h = int(m[1]) % 12 + (12 if m[3].lower().startswith("p") else 0)
             return f"{parts[0 if 4 <= h < 12 else 1 if h < 16 and h >= 12 else 2 if 16 <= h < 19 else 3]} {m[1]}{m[2] or ''} {oclock}"
         one = r"(\d{1,2})(:\d\d)?\s?([ap]\.m\.|[ap]m\b)"
+        said = "|".join(parts)
+        text = re.sub(rf"(?:{said}|morning|afternoon|evening|night)\s+(?=\d{{1,2}}(?::\d\d)?\s?[ap]\.?m)", "", text, flags=re.I)  # it's about to be said by the time itself
         text = re.sub(one + r"\s*(?:to|-|–)\s*" + one, lambda m: at(m) + since + at([None, m[4], m[5], m[6]]) + till, text, flags=re.I)
         return re.sub(one, at, text, flags=re.I)
     t = r"(\d{1,2})(:\d\d)?\s?([ap]\.m\.|[ap]m\b)"

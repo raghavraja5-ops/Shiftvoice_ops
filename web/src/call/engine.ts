@@ -4,11 +4,11 @@ export type Phase = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'ende
 export interface Card { title: string; detail: string; state: 'form' | 'ask' | 'saved'; fields?: [string, string][]; missing?: string[] }
 /** What a call was started for, when a button already said it. */
 export type Topic = 'person' | 'limits'
-export interface CallView { phase: Phase; lines: Line[]; hearing: string; card: Card | null; muted: boolean; mic: boolean; error: string | null }
+export interface CallView { phase: Phase; lines: Line[]; hearing: string; card: Card | null; muted: boolean; mic: boolean; error: string | null; readers: string[] }
 
 /** One live call from this phone: the microphone goes out, the voice comes back, and either side can cut in. */
 export class LiveCall {
-  private snap: CallView = { phase: 'connecting', lines: [], hearing: '', card: null, muted: false, mic: true, error: null }
+  private snap: CallView = { phase: 'connecting', lines: [], hearing: '', card: null, muted: false, mic: true, error: null, readers: [] }
   private subs = new Set<() => void>()
   private ctx = new AudioContext()
   private out = this.ctx.createGain()
@@ -51,10 +51,10 @@ export class LiveCall {
     } catch { this.put({ mic: false }) }
   }
 
-  private told(m: { t: string; text?: string; final?: boolean; turn?: number; on?: boolean; card?: Card; rate?: number; fatal?: boolean }) {
+  private told(m: { t: string; text?: string; final?: boolean; turn?: number; on?: boolean; card?: Card; rate?: number; fatal?: boolean; readers?: string[] }) {
     const { lines } = this.snap
     switch (m.t) {
-      case 'ready': this.rate = m.rate ?? 24000; this.put({ phase: 'thinking' }); break
+      case 'ready': this.rate = m.rate ?? 24000; this.put({ phase: 'thinking', readers: m.readers ?? [] }); break
       case 'you': this.put(m.final ? { hearing: '', lines: [...lines, { who: 'them', text: m.text! }] } : { hearing: m.text! }); break
       case 'think': this.turn = m.turn!; this.generating = true; this.began = this.queued = 0; this.volume(1); this.put({ phase: 'thinking', error: null }); break
       case 'bot': {

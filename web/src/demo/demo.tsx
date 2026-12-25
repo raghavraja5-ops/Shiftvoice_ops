@@ -1,29 +1,74 @@
-import { ArrowClockwiseIcon } from '@phosphor-icons/react'
-import { useEffect, useRef, useState } from 'react'
+import { ArrowClockwiseIcon, InfoIcon } from '@phosphor-icons/react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useLocation } from 'wouter'
 import { cn } from '@/lib/format'
 import { useAction } from '@/lib/live'
-import { useRinging } from '@/lib/ringing'
-import { demo } from '@/lib/session'
-import { Button, Choice, Mark, Problem, Select } from '@/ui/base'
+import { usePhones, type Phones } from '@/lib/ringing'
+import { demo, PLACES } from '@/lib/session'
+import type { Demo, DemoPerson, Lang, Place } from '@/lib/types'
+import { WORDS } from '@/lib/words'
+import { Button, Choice, IconButton, Mark, Problem, Select, useWide } from '@/ui/base'
+import { Device } from './device'
 
-/** The manager's screen and one staff phone, both live. The phone moves to whoever is being called. */
+const LANG: Record<string, Lang> = { Tamil: 'ta-IN', Hindi: 'hi-IN', Telugu: 'te-IN', Kannada: 'kn-IN', English: 'en-IN' }
+
+const small = matchMedia('(max-width: 40rem)'), watch = (f: () => void) => { small.addEventListener('change', f); return () => small.removeEventListener('change', f) }
+
+/** The one thing to do next, read from what is really happening in the restaurant. */
+function next(d: Demo, p: Phones): [step: number, text: ReactNode] {
+  const of = (key: string | null) => d.people.find(x => x.key === key), star = of(d.star)!, owner = d.people.find(x => x.role === 'owner')!, c = p.cover, lang = LANG[star.lang] ?? 'en-IN'
+  const rings = of(p.ringing), talks = p.talking.map(of).find(x => x?.role === 'staff')
+  if (rings) return [2, <>{rings.name}’s phone is ringing. Answer it and speak {rings.lang}, or type.</>]
+  if (c?.state === 'calling' && talks) return [2, <>Ask {talks.name}’s caller anything: who it is, what the pay is. Then say yes or no.</>]
+  if (c?.state === 'calling') return [2, <>The next person is being called.</>]
+  if (c?.state === 'manager') return [2, <>Nobody has taken it yet. On the iPad, choose someone, offer more pay or run short.</>]
+  if (c?.state === 'covered' && c.by) return [3, <>{c.by} is covering for {c.for}. See the roster and pay on the iPad, or press Talk and ask what {c.by} said.</>]
+  if (c?.state === 'stopped') return [3, <>{owner.name} chose to run short. Start again to try another way.</>]
+  return [1, <>On {star.name}’s phone, tap <strong lang={lang} className="font-medium text-ink">{WORDS[lang].cant}</strong>{lang !== 'en-IN' && ' (I can’t come)'} for tomorrow.</>]
+}
+
+/** The owner's or manager's iPad next to one staff phone, both live. The phone moves to whoever is being called. */
 export function DemoPage() {
-  const [d, setD] = useState(demo.get), [who, setWho] = useState('ramesh'), [at, setAt] = useState('desk'), a = useAction(), ringing = useRinging(d), was = useRef<string | null>(null)
-  const start = () => a.run('new', async () => { setD(null); setWho('ramesh'); setD(await demo.start()) })
+  const [place, setPlace] = useState(demo.at), [d, setD] = useState(demo.get), [who, setWho] = useState(d?.star ?? ''), [lead, setLead] = useState('vijay'), [at, setAt] = useState<'desk' | 'phone'>('phone')
+  const a = useAction(), wide = useWide(), tiny = useSyncExternalStore(watch, () => small.matches), [, go] = useLocation(), was = useRef<string | null>(null)
+  const show = (x: Demo) => { was.current = null; setWho(x.star); setLead('vijay'); setAt('phone'); setD(x) }
+  const start = (p = place) => a.run('new', async () => { setD(null); show(await demo.start(p)) })
+  const now = usePhones(d, () => void start())
+  const open = (p: Place) => { if (a.busy || p === place) return; setPlace(p); demo.open(p); const has = demo.get(p); if (has) show(has); else void start(p) }
   useEffect(() => { if (!d) void start() }, []) // eslint-disable-line
-  useEffect(() => { if (ringing && ringing !== was.current) setWho(ringing); was.current = ringing }, [ringing])
-  const staff = d?.people.filter(p => p.role === 'staff') ?? []
+  // The phone follows the ringing, but never away from someone who is still talking.
+  const busy = now.talking.includes(who)
+  useEffect(() => { if (busy) return; if (now.ringing && now.ringing !== was.current && d?.people.some(p => p.key === now.ringing && p.role === 'staff')) setWho(now.ringing); was.current = now.ringing }, [now.ringing, busy]) // eslint-disable-line
+  const staff = d?.people.filter(p => p.role === 'staff') ?? [], star = staff.find(p => p.key === d?.star), leads = d?.people.filter(p => p.role === 'owner' || (p.role === 'manager' && p.outlet === star?.outlet)).reverse() ?? []
+  const [step, text] = d ? next(d, now) : [1, 'Opening the restaurant'], id = d?.people[0].token
+  const pick = (key: string) => { const p = d!.people.find(x => x.key === key)!; if (p.role === 'staff') { setWho(key); setAt('phone') } else { setLead(key); setAt('desk') } }
+  const option = (p: DemoPerson) => <option key={p.key} value={p.key}>{p.name}, {p.role === 'staff' ? `${p.lang}, ${p.title.toLowerCase()}` : p.role_name.toLowerCase()}</option>
   return (
     <div className="flex h-dvh flex-col bg-well">
-      <header className="pt-safe"><div className="flex h-16 items-center justify-between gap-4 px-4 lg:px-6"><a href="/" className="flex h-10 items-center gap-3 font-medium"><Mark />ShiftVoice</a><Button size="sm" look="white" busy={!!a.busy} onClick={start} icon={<ArrowClockwiseIcon weight="bold" className="size-4" />}>Start again</Button></div></header>
-      <div className="px-4 pb-3 lg:hidden"><Choice label="Screen" options={[{ id: 'desk', name: 'Owner' }, { id: 'phone', name: `${staff.find(p => p.key === who)?.name ?? 'Staff'}’s phone` }]} value={at} onChange={setAt} /></div>
-      <Problem className="px-6">{a.error}</Problem>
-      <main className="flex min-h-0 flex-1 gap-4 lg:px-6 lg:pb-6">
-        <section aria-label="Owner’s screen" className={cn('min-h-0 min-w-0 flex-1 lg:block', at === 'desk' ? 'block' : 'hidden')}>{d && <iframe key={d.people[0].token} src="/?as=meera" title="Owner’s screen" allow="microphone; autoplay; clipboard-write" className="size-full overflow-hidden bg-canvas lg:rounded-2xl" />}</section>
-        <section aria-label="Staff phone" className={cn('min-h-0 w-full flex-col gap-3 lg:flex lg:w-[23.5rem]', at === 'phone' ? 'flex' : 'hidden')}>
-          <label className="px-4 lg:px-0"><span className="sr-only">Whose phone</span><Select value={who} onChange={e => setWho(e.target.value)}>{staff.map(p => <option key={p.key} value={p.key}>{p.name}’s phone, {p.title.toLowerCase()}</option>)}</Select></label>
-          {d && <iframe key={d.people[0].token + who} src={`/?as=${who}`} title="Staff phone" allow="microphone; autoplay" className="min-h-0 w-full flex-1 overflow-hidden bg-canvas lg:rounded-2xl" />}
-        </section>
+      <header className="pt-safe"><div className="flex h-16 items-center gap-2 px-4 lg:gap-6 lg:px-6">
+        <a href="/" aria-label="ShiftVoice, start page" className="press flex h-10 items-center gap-3 rounded-xl font-medium max-[23rem]:hidden"><Mark /><span className="max-lg:hidden">ShiftVoice</span></a>
+        <Choice label="Restaurant" options={PLACES} value={place} onChange={v => open(v as Place)} className="bg-well-2 max-lg:flex-1 max-sm:[&>button]:px-2 max-[23rem]:[&>button]:px-1 max-[23rem]:[&>button]:text-xs" />
+        <span className="hidden flex-1 lg:block" />
+        <Button size="sm" look="plain" className="hover:bg-well-2 max-lg:hidden" onClick={() => go('/intro')}>How it works</Button>
+        <Button size="sm" look="white" className="max-lg:hidden" busy={!!a.busy} onClick={() => start()} icon={<ArrowClockwiseIcon weight="bold" className="size-4" />}>Start again</Button>
+        <IconButton label="How it works" className="bg-canvas lg:hidden" onClick={() => go('/intro')}><InfoIcon weight="bold" className="size-5" /></IconButton>
+        <IconButton label="Start again" className="bg-canvas lg:hidden" disabled={!!a.busy} onClick={() => start()}><ArrowClockwiseIcon weight="bold" className="size-5" /></IconButton>
+      </div></header>
+      <div className="flex min-h-11 items-center gap-3 px-4 pb-3 lg:justify-center lg:px-6">
+        <p role="status" className="flex min-w-0 flex-1 items-start gap-3 text-sm text-ink-2 lg:flex-none lg:text-base"><span className="shrink-0 font-medium text-ink">Step {step} of 3</span><span>{text}</span></p>
+        {!wide && at === 'desk' && staff.some(p => p.key === now.ringing) && <Button size="sm" look="primary" onClick={() => pick(now.ringing!)}>Open</Button>}
+      </div>
+      <Problem className="px-4 pb-3 lg:justify-center">{a.error}</Problem>
+      {d && !wide && <label className="px-4 pb-3"><span className="sr-only">Whose screen</span><Select value={at === 'phone' ? who : lead} onChange={e => pick(e.target.value)}><optgroup label="iPad">{leads.map(option)}</optgroup><optgroup label="iPhone">{staff.map(option)}</optgroup></Select></label>}
+      <main className={cn('flex min-h-0 flex-1 justify-center gap-8 lg:px-6 lg:pb-6', !wide && !tiny && 'pb-6')}>
+        {d && <section aria-label="Owner or manager" className={cn('min-h-0 min-w-0 flex-col gap-3', wide ? 'flex flex-[1173_1_0] max-w-[1173px]' : at === 'desk' ? 'flex w-full' : 'hidden')}>
+          {wide && <Choice label="Whose iPad" className="self-center bg-well-2" options={leads.map(p => ({ id: p.key, name: `${p.name}, ${p.role_name.toLowerCase()}` }))} value={lead} onChange={setLead} />}
+          <div className="min-h-0 flex-1"><Device key={id! + lead} kind="tablet" frame={wide} who={lead} label="iPad, owner or manager" /></div>
+        </section>}
+        {d && <section aria-label="Staff" className={cn('min-h-0 min-w-0 flex-col gap-3', wide ? 'flex w-[clamp(17rem,24vw,24.6875rem)] shrink-0' : at === 'phone' ? 'flex w-full' : 'hidden')}>
+          {wide && <label><span className="sr-only">Whose iPhone</span><Select value={who} onChange={e => setWho(e.target.value)}>{staff.map(option)}</Select></label>}
+          <div className="min-h-0 flex-1"><Device key={id! + who} kind="phone" frame={!tiny} who={who} label="iPhone, staff" /></div>
+        </section>}
       </main>
     </div>
   )

@@ -35,7 +35,7 @@ export function CrewPage({ leave }: { leave: () => void }) {
   return (
     <div lang={lang.slice(0, 2)} className="mx-auto min-h-dvh max-w-lg">
       <header className="pt-safe sticky top-0 z-20 border-b border-line bg-canvas"><div className="flex h-16 items-center justify-between gap-4 px-4"><span className="flex min-w-0 items-center gap-3 font-medium"><Mark /><span className="truncate">{d.me.name}</span></span><AccountMenu leave={leave} label={w.lang} out={w.switch} /></div><Offline /></header>
-      <main className="grid grid-cols-[minmax(0,1fr)] gap-10 px-4 pt-6 pb-[calc(8rem+env(safe-area-inset-bottom))]">
+      <main className="grid grid-cols-[minmax(0,1fr)] gap-10 px-4 pt-6 pb-[calc(8rem+var(--bottom))]">
         <div className="grid gap-3 empty:hidden">
           <Alerts lang={lang} />
           {d.missed.map(m => <Block key={m.id} shift={m.shift} over={w.missed} title={name(m.shift)} under={`${day(m.shift.day)}, ${hours(m.shift)}`}><Button look="primary" busy={a.busy === m.id} onClick={() => a.run(m.id, () => s.act('call_back', { id: m.id }))}>{w.callBack}</Button></Block>)}

@@ -1,6 +1,6 @@
 # ShiftVoice: how it's built and who can do what
 
-**What it does:** when someone can't come to work, ShiftVoice calls the team, agrees the terms and updates the roster. Every extra shift, day off and advance goes into that person's hisaab (pay record).
+**What it does:** when someone can't come to work, ShiftVoice calls the team, agrees the terms and updates the roster. Every extra shift, day off and advance goes into that person's pay record.
 
 The server is in `bot/`, the app is in `web/`. Neither changes nor depends on the older demo in `app.py`.
 
@@ -8,21 +8,32 @@ The server is in `bot/`, the app is in `web/`. Neither changes nor depends on th
 1. They tell ShiftVoice by voice or tap, or say so when it calls the evening before. If nobody checks in 20 minutes after the start, the search begins by itself.
 2. Code picks who can be asked: knows the station, has had enough rest, isn't working, hasn't done too many extra shifts. Fewest recent extras first, then lowest cost.
 3. One phone rings at a time. The agent can offer extra pay or a different day off, inside the owner's limits.
-4. The first clear yes gets the shift. The roster and the hisaab change together.
+4. The first clear yes gets the shift. The roster and the pay record change together.
 5. If nobody agrees, the manager sees who was asked and what each said, and chooses: offer more, pick someone, or run short.
 6. If the person drops out later, the deal is taken back and the search starts again.
 
 ## Who can do what
 | | Staff | Manager | Owner |
 |---|---|---|---|
-| Own shifts, own hisaab, ask for an advance | Yes | Yes | Yes |
+| Own shifts, own pay, ask for an advance | Yes | Yes | Yes |
 | Everyone's shifts and staff pay | No | Own outlet | All outlets |
 | Change the roster, call for cover, approve pay | No | Own outlet | All outlets |
 | Add people | No | Staff at own outlet | Anyone |
 | Change limits and station hours | No | Asks the owner | Yes |
 | Change one person's shift time | No | Own outlet | All outlets |
+| Read calls about a shift | No | Own outlet | All outlets |
+| Read calls people start themselves | No | Only their own | Everyone's |
 
-`access.py` holds this one table. Every tap and every spoken request goes through it on the server. The agent is only given the facts and tools its caller's role allows, so it can't reveal what it never received. Calls that staff start themselves are private to them.
+`access.py` holds this one table. Every tap and every spoken request goes through it on the server. The agent is only given the facts and tools its caller's role allows, so it can't reveal what it never received. Every call shows the person on it who can read it.
+
+## What a call knows about other calls
+- Each call starts from the live roster, pay and limits. Nothing is copied from one phone to another, so everyone hears the same facts.
+- A second call to the same person within two days carries on from what they said before.
+- What one staff member says is never repeated to another. They only learn what they need, such as "Ramesh can't come".
+- The manager and the owner get the outcome and the reason, and can ask "what did Murugan say?". `what_was_said` checks the same rule as the Calls page.
+
+## How a call begins
+The first line is written in code (`HELLO` in `config.py`): the restaurant's name, then who asked for the call or whose outlet it's for. The model adds the reason. It never calls itself an assistant or AI. If someone asks outright whether it's a person, it says it's an automatic call.
 
 ## How a live call works
 `browser microphone → /api/live (WebSocket) → Sarvam`
@@ -36,7 +47,7 @@ The server is in `bot/`, the app is in `web/`. Neither changes nor depends on th
 
 - **It never uses fixed sentences.** Facts are read from the database before every reply.
 - **It can be interrupted.** The voice stops, and only what the person actually heard is remembered.
-- **Talking changes nothing by itself.** A deal is held until the next reply is a clear yes. Code decides that, checks the limits again, then saves it.
+- **Talking changes nothing by itself.** A deal is held until the next reply is a clear yes. Code decides that, checks the limits again, then saves it. A clear yes to a shift is also set up by code, so it can't be lost if the model forgets.
 - **It can't claim what didn't happen.** Sentences such as "it's confirmed" or "I asked the manager" are checked before they're spoken.
 
 ## Language
@@ -55,14 +66,19 @@ Adding a person fills a form as they speak: name, role, station, outlet, languag
 ## Code
 | File | Job |
 |---|---|
-| `config.py` | Sample restaurant, stations, default limits, languages |
+| `config.py` | The two sample restaurants, stations, default limits, languages |
 | `access.py` | Who can do what |
 | `store.py` | SQLite |
-| `engine.py` | Roster, cover, limits, hisaab. No AI in here |
+| `engine.py` | Roster, cover, limits, pay. No AI in here |
 | `agent.py` | What the agent knows, its tools, holding and saving a yes |
 | `speech.py` | Sarvam: hearing, thinking, speaking |
 | `live.py` | One live call: turns, interruptions, silence |
 | `view.py`, `server.py` | What each role is sent, and the web addresses |
+
+## The sample restaurants and the demo
+- **Erode Mess**: everyone speaks Tamil. **Delhi Dhaba**: Hindi, Tamil, Telugu and Kannada, and the three people who can cover the tandoor each speak a different one.
+- The intro (`web/src/demo/intro.tsx`) shows once on the first visit, and at `/intro` after that. Its voices are recordings of `bulbul:v4-flash`.
+- `/demo` shows the owner's or manager's iPad and a staff iPhone side by side. Both are the real app. The line above them reads the live state and says what to do next. On a phone it shows one at a time.
 
 ## Run it
 ```bash
@@ -83,7 +99,8 @@ In production run one gunicorn worker with threads, because live calls are held 
 ## Limits today
 - Calls ring through the web app and its notifications. Ringing a phone number needs a telephony provider.
 - Names can be misheard. They're read back and shown on screen before saving.
-- The sample restaurant's past month is made-up data.
+- The sample restaurants' past month, earlier calls included, is made-up data.
+- Speech was tested with generated voices in Tamil, Hindi, Telugu and Kannada, not yet with native speakers.
 - No restaurant has used it yet, and it hasn't been tested with kitchen noise.
 
 ## The shift loop, case by case
@@ -117,7 +134,7 @@ Phone notifications use Web Push (`bot/push.py`, `web/public/sw.js`). They leave
 The tokens are in `web/src/styles.css` and the shared components in `web/src/ui/base.tsx`. Screens use those and add no sizes of their own.
 
 - Flat: colour and hairlines separate things, never shadows.
-- One typeface, Lexend Deca. Hindi, Tamil and Kannada use Anek, because Lexend has no letters for them.
+- One typeface, Lexend Deca. Hindi, Tamil, Telugu and Kannada use Anek, because Lexend has no letters for them.
 - Corners are 8, 12 or 16 px. Controls are 40 or 48 px high, and 56 px for anything that starts or runs a call. List rows are at least 64 px.
 - A shift is always a block in its station's colour. Tags use green, amber, red or grey for status.
 - The logo's four bars are the voice: they move with the sound on the line.

@@ -748,6 +748,35 @@ class Setup(Base):
         k = agent.Agent(self.p("karthik"), engine.open_talk(self.p("karthik")))
         self.assertIn("I'm driving", json.dumps(k.act("what_was_said", '{"name":"Murugan"}')))
 
+    def test_a_clear_yes_is_set_up_without_waiting_for_the_model(self):
+        self.gap()
+        c = engine.answer(self.p("murugan"), self.ringing("murugan")["id"])
+        a = agent.Agent(self.p("murugan"), c)
+        a._add("நாளைக்கு parotta shift பாத்துக்க முடியுமா?")
+        a.hears("சரி, வரேன்", "ta-IN")
+        with mock.patch.object(speech, "stream_chat", lambda *_, **__: iter([("text", "மதியம் 3 மணில இருந்து, ₹1200 extra. ஓகேவா?")])):
+            list(a.think(threading.Event(), []))
+        self.assertIn("₹1,200", list(a.staged.values())[0]["say"])
+        a.left()  # the line drops here: they said yes, so it must not be written down as a no
+        self.assertIsNone(store.db().one("select outcome from calls where id=?", c["id"])["outcome"])
+        a.hears("ஆமா", "ta-IN")
+        self.assertTrue(a.settle("ஆமா"))
+        self.assertEqual(store.db().one("select outcome from calls where id=?", c["id"])["outcome"], "yes")
+
+    def test_a_question_or_a_day_off_is_not_taken_as_yes(self):
+        self.gap()
+        a = agent.Agent(self.p("murugan"), engine.answer(self.p("murugan"), self.ringing("murugan")["id"]))
+        for line, text in (("shift பாத்துக்க முடியுமா?", "ஹலோ"), ("shift பாத்துக்க முடியுமா?", "சரி, 1500 குடுங்க"), ("பதிலா Monday leave எடுத்துக்கலாமா?", "சரி")):
+            a._add(line)
+            a.hears(text, "ta-IN")
+            self.assertFalse(a.takes(), text)
+
+    def test_the_owner_hears_about_managers_too(self):
+        f = " ".join(agent.Agent(self.p("vijay"), engine.open_talk(self.p("vijay"))).facts())
+        self.assertIn("Karthik (manager at Indiranagar)", f)
+        self.assertIn("Calls the team started lately: Karthik", f)
+        self.assertNotIn("Calls the team started", " ".join(agent.Agent(self.p("divya"), engine.open_talk(self.p("divya"))).facts()))
+
     def test_everything_it_offers_to_do_it_can_do(self):
         self.gap()
         calls = [engine.open_talk(self.p(k)) for k in ("ramesh", "karthik", "vijay")] + [engine.answer(self.p("murugan"), self.ringing("murugan")["id"])]
@@ -888,6 +917,7 @@ class Language(Base):
         self.assertEqual(speech.local("3 pm to 11 pm", "en-IN"), "3 pm to 11 pm")
 
         self.assertEqual(speech.local("2 pm to 10 pm, ठीक है?", "hi-IN"), "दोपहर 2 बजे से रात 10 बजे तक, ठीक है?")
+        self.assertEqual(speech.local("ನಾಳೆ ಮಧ್ಯಾಹ್ನ 3 pm", "kn-IN").count("ಮಧ್ಯಾಹ್ನ"), 1)
         self.assertEqual(speech.local("రేపు 3 pm to 11 pm", "te-IN"), "రేపు మధ్యాహ్నం 3 గంటల నుంచి రాత్రి 11 గంటల వరకు")
 
     def test_everyone_coming_is_never_said_as_nobody_coming(self):
