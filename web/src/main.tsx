@@ -47,7 +47,7 @@ function SignedIn({ token, leave }: { token: string; leave: (why?: string) => vo
 function PassPhone({ token, enter }: { token: string; enter: (token: string) => void }) {
   const [d] = useState(demo.get), mine = d?.people.find(p => p.token === token), key = useRinging(mine ? d : null), p = d?.people.find(x => x.key === key)
   if (!mine || !p || p.token === token) return null
-  return <button type="button" onClick={() => enter(p.token)} className="enter press fixed inset-x-4 lg:bottom-6 bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-30 mx-auto flex h-14 max-w-sm items-center gap-3 rounded-full bg-ink pr-2 text-sm pl-5 font-medium text-canvas shadow-float"><span className="min-w-0 flex-1 truncate text-left">{p.name}’s phone is ringing</span><span className="inline-flex h-10 items-center gap-2 rounded-full bg-mint px-4 text-sm text-ink"><PhoneIcon weight="fill" className="size-4" />Open</span></button>
+  return <button type="button" onClick={() => enter(p.token)} className="enter press fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 mx-auto flex h-14 max-w-sm items-center gap-4 rounded-xl bg-ink pr-2 pl-5 text-sm font-medium text-canvas lg:bottom-6"><span className="min-w-0 flex-1 truncate text-left">{p.name}’s phone is ringing</span><span className="inline-flex h-10 items-center gap-2 rounded-lg bg-canvas pr-4 pl-3.5 text-ink"><PhoneIcon weight="fill" className="size-4" />Open</span></button>
 }
 
 createRoot(document.getElementById('root')!).render(

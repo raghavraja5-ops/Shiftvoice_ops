@@ -1,4 +1,5 @@
 """The web server. Every request is tied to one signed-in person; the browser never says what role it has."""
+import gzip
 import json
 import os
 import secrets
@@ -359,6 +360,26 @@ def health():
     return jsonify(ok=True, voice=speech.ready())
 
 
+TEXT, _small = (".js", ".css", ".html", ".svg", ".webmanifest"), {}
+
+
+def squeeze(p, r):
+    """Text files go out compressed, about a third of the size. Each one is compressed once and kept."""
+    if not p.endswith(TEXT) or r.status_code != 200:
+        return
+    r.vary.add("Accept-Encoding")
+    if request.accept_encodings["gzip"] <= 0:
+        return
+    tag = r.get_etag()[0]
+    if _small.get(p, ("",))[0] != tag:
+        r.direct_passthrough = False
+        _small[p] = tag, gzip.compress(r.get_data(), 9)
+    r.direct_passthrough = False
+    r.set_data(_small[p][1])
+    r.set_etag(tag, weak=True)
+    r.headers["Content-Encoding"] = "gzip"
+
+
 PAGES = ("demo", "schedule", "pay", "calls", "team", "limits")
 
 
@@ -372,6 +393,7 @@ def page(p="index.html"):
     r = send_from_directory(os.path.join(HERE, "static"), p)
     # Built files carry a fingerprint in their name, so they can be kept for good.
     r.headers["Cache-Control"] = "public, max-age=31536000, immutable" if p.startswith("assets/") else "no-cache"
+    squeeze(p, r)
     return r
 
 

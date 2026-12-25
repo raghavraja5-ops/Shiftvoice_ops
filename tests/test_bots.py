@@ -417,6 +417,19 @@ class Notices(Base):
         self.assertEqual([x["person"].split(".")[1] for x in store.db().rows("select person from push")], ["imran"])
 
 
+class Pages(Base):
+    def test_text_goes_out_compressed_and_comes_back_whole(self):
+        import gzip
+        plain = self.web.get("/schedule")
+        small = self.web.get("/schedule", headers={"Accept-Encoding": "gzip"})
+        self.assertNotIn("Content-Encoding", plain.headers)
+        self.assertEqual(small.headers["Content-Encoding"], "gzip")
+        self.assertEqual(gzip.decompress(small.data), plain.data)
+        self.assertEqual(int(small.headers["Content-Length"]), len(small.data))
+        again = self.web.get("/schedule", headers={"Accept-Encoding": "gzip", "If-None-Match": small.headers["ETag"]})
+        self.assertEqual(again.status_code, 304)
+
+
 class Pay(Base):
     def test_an_advance_counts_only_once_approved(self):
         g = self.p("geeta")

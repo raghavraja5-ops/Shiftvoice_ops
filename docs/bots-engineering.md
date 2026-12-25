@@ -96,3 +96,13 @@ A search starts in one of three ways: someone says they can't come, the evening 
 | Person removed from the team | Their coming shifts open up |
 
 Phone notifications use Web Push (`bot/push.py`, `web/public/sw.js`). They leave only after the change is committed. The key pair is made on first use in `push.pem`, next to the database.
+
+## Interface rules
+
+The tokens are in `web/src/styles.css` and the shared components in `web/src/ui/base.tsx`. Screens use those and add no sizes of their own.
+
+- Flat: colour and hairlines separate things, never shadows.
+- One typeface, Lexend Deca. Hindi, Tamil and Kannada use Anek, because Lexend has no letters for them.
+- Corners are 8, 12 or 16 px. Controls are 40 or 48 px high, and 56 px for anything that starts or runs a call. List rows are at least 64 px.
+- A shift is always a block in its station's colour. Tags use green, amber, red or grey for status.
+- The logo's four bars are the voice: they move with the sound on the line.
