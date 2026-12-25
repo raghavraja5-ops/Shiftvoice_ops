@@ -71,7 +71,7 @@ class Loop1ParserTests(unittest.TestCase):
             for table in state.snapshot()["tables"]
             if table["outlet_id"] == "indiranagar"
         }
-        response = self.client.post("/api/loop1", json={"transcript": transcript, "source": "text"})
+        response = self.client.post("/api/loop1", json={"transcript": transcript, "source": "text"}, headers={"X-ShiftVoice-Passcode": "test-ops-passcode"})
         self.assertEqual(response.status_code, 200, response.get_json())
         body = response.get_json()
         paneer = self._stock(body["state"], "PT")
@@ -124,7 +124,7 @@ class Loop1ParserTests(unittest.TestCase):
         response = self.client.post("/api/loop1", json={
             "transcript": "Table 7 for Sharma at 8:30 PM hold karo",
             "source": "text",
-        })
+        }, headers={"X-ShiftVoice-Passcode": "test-ops-passcode"})
         self.assertEqual(response.status_code, 200, response.get_json())
         body = response.get_json()
         applied = [item for item in body["applied"] if item.get("kind") == "table_status"]

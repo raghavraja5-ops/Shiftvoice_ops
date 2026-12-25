@@ -444,6 +444,22 @@ def run_loop1(audio=None, filename="note.webm", content_type="audio/webm", trans
             ),
             {"superseded": superseded, "replacement": extract_text},
         )
+    try:
+        prism = sarvam.prism_triage({
+            "note": transcript,
+            "outlet_context": "Spice Courtyard Indiranagar and Koramangala dinner service",
+            "applied": result.get("applied") or [],
+        })
+    except Exception as error:
+        prism = {
+            "live": False,
+            "model": sarvam.PRISM_MODEL,
+            "latency_ms": 0,
+            "error": type(error).__name__,
+            "detail": "Prism call failed",
+        }
+    state.save_prism(prism)
+    result["prism"] = prism
     total = int((time.perf_counter() - t0) * 1000)
     cost = (stt["cost_inr"] if stt else 0) + llm["cost_inr"]
     state.log_telemetry({

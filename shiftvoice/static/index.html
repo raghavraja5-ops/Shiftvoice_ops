@@ -53,6 +53,10 @@
   details { margin-top:8px; }
   .unlock { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
   .unlock input { width:140px; }
+  .judge-unlock { margin:12px 18px 0; padding:12px 14px; border:1px solid var(--accent); border-radius:10px; background:#1a2433; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .judge-unlock b { margin-right:4px; }
+  .judge-unlock input { width:180px; }
+  .judge-unlock.unlocked { border-color:#2f6b4a; }
   audio { width:100%; margin-top:8px; }
   .tabs button.active { outline:2px solid var(--accent); }
   @media (max-width: 1100px) {
@@ -65,14 +69,11 @@
 <header>
   <div>
     <h1>Shift<span>Voice</span> OS</h1>
-    <div class="sub">Spice Courtyard — Indiranagar &amp; Koramangala (fictional) · Live Kitchen &amp; Floor Ops · dummy POS data</div>
+    <div class="sub">Spice Courtyard, Indiranagar and Koramangala (fictional) · Live Kitchen and Floor Ops · dummy POS data</div>
   </div>
   <div>
     <button id="judge">Judge 60-Second Guided Mode</button>
     <div class="unlock">
-      <span class="muted" id="lock-label">Admin reset locked</span>
-      <input id="passcode" type="password" autocomplete="current-password" placeholder="Admin passcode">
-      <button class="secondary" id="unlock">Unlock admin</button>
       <button class="secondary" id="reset">Reset to seed state</button>
     </div>
     <div class="unlock">
@@ -82,6 +83,14 @@
     <div class="muted" id="health">checking…</div>
   </div>
 </header>
+
+<section class="judge-unlock" id="judge-unlock">
+  <b>Unlock Judge Mode</b>
+  <span class="muted">Enter the passcode once to run kitchen notes, diner calls, scans, translations, Prism triage, and the guided demo.</span>
+  <input id="passcode" type="password" autocomplete="current-password" placeholder="Judge Mode passcode">
+  <button id="unlock">Unlock Judge Mode</button>
+  <span class="muted" id="lock-label">Judge Mode locked</span>
+</section>
 
 <section class="lies">
   <div class="lie"><b>Lie 1 · Kitchen</b><div>I’ll update the stock sheet after dinner rush. Loop 1 does it from one voice note, including a mid-note correction.</div></div>
@@ -99,6 +108,7 @@
       <textarea id="l1-text" rows="2" placeholder="Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai."></textarea>
       <button class="secondary" id="l1-send-text">Send text note</button>
       <div class="out" id="l1-out">Waiting for a kitchen voice note.</div>
+      <div id="prism-pill" class="muted">Prism triage appears after a kitchen note.</div>
       <details id="scan-panel">
         <summary>Scan Delivery Slip (Document AI)</summary>
         <input id="slip-file" type="file" accept="image/png,image/jpeg,application/pdf,image/webp">
@@ -215,6 +225,12 @@ function withLang(obj) { return Object.assign({ language: selectedLang }, obj ||
 async function api(path, opts) {
   const r = await fetch(path, Object.assign({ credentials: "same-origin" }, opts || {}));
   const d = await r.json();
+  if (r.status === 401) {
+    const bar = $("judge-unlock");
+    if (bar) bar.classList.remove("unlocked");
+    if ($("passcode")) $("passcode").focus();
+    throw new Error("Unlock Judge Mode with the passcode first");
+  }
   if (!r.ok) throw new Error(d.error || r.statusText);
   return d;
 }
@@ -226,6 +242,16 @@ function postBlob(blob, name, extra) {
   fd.append("language", selectedLang);
   Object.entries(extra || {}).forEach(([k, v]) => fd.append(k, v));
   return { method: "POST", body: fd };
+}
+function pct(x) { return x == null ? "n/a" : Math.round(Number(x) * 100) + "%"; }
+function showPrism(p) {
+  if (!p) { $("prism-pill").textContent = "Prism triage appears after a kitchen note."; return; }
+  const live = p.live ? "live" : "fallback";
+  $("prism-pill").innerHTML = '<span class="pill">Prism ' + esc(live) + "</span>" +
+    '<span class="pill">urgency ' + esc(p.urgency || "n/a") + "</span>" +
+    '<span class="pill">undo ' + esc(pct(p.mid_note_undo)) + "</span>" +
+    '<span class="pill">Telegram ' + esc(pct(p.escalate_telegram)) + "</span>" +
+    '<span class="pill">' + esc(p.latency_ms == null ? "n/a" : p.latency_ms + " ms") + "</span>";
 }
 function setTelegram(info) {
   const label = (info && (info.status || info.delivery)) || "Draft / Local Mode";
@@ -271,7 +297,8 @@ function render(s) {
   $("reservations").innerHTML = (s.reservations || []).length ? s.reservations.map(r =>
     '<div>' + esc(r.booking_id) + " · " + esc(r.table_id) + " · " + esc(r.slot) + " · " + inr(r.rescued_value_inr) + "</div>"
   ).join("") : '<span class="muted">None yet.</span>';
-  $("waitlist").innerHTML = (s.waitlist || []).map(w => '<div class="muted">' + esc(w.waitlist_id) + " · " + esc(w.name) + " · " + esc(w.status) + "</div>").join("");
+    $("waitlist").innerHTML = (s.waitlist || []).map(w => '<div class="muted">' + esc(w.waitlist_id) + " · " + esc(w.name) + " · " + esc(w.status) + "</div>").join("");
+  showPrism(s.prism);
   $("restock").innerHTML = (s.restock_drafts || []).length ? s.restock_drafts.map(d =>
     '<div class="muted">' + esc(d.language) + " · " + esc(d.supplier_name || d.supplier_id) + " · " + esc(d.status) + "</div>" + esc(d.draft_text)
   ).join("") : '<span class="muted">Restock drafts appear after a kitchen stock count.</span>';
@@ -295,7 +322,8 @@ async function refreshAuth() {
   try {
     const status = await api("/api/auth/status");
     adminUnlocked = !!status.unlocked;
-    $("lock-label").textContent = adminUnlocked ? "Admin unlocked" : (status.configured ? "Admin reset locked" : "Admin passcode not set");
+    $("judge-unlock").classList.toggle("unlocked", adminUnlocked);
+    $("lock-label").textContent = adminUnlocked ? "Judge Mode unlocked" : (status.configured ? "Judge Mode locked" : "Judge Mode passcode not set");
   } catch (e) { adminUnlocked = false; }
 }
 function stopAudio() {
@@ -343,6 +371,11 @@ async function streamLoop2(body) {
     method: "POST", credentials: "same-origin", signal: streamAbort.signal,
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(withLang(body)),
   });
+  if (response.status === 401) {
+    $("judge-unlock").classList.remove("unlocked");
+    $("passcode").focus();
+    throw new Error("Unlock Judge Mode with the passcode first");
+  }
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));
     throw new Error(err.error || response.statusText);
@@ -376,6 +409,7 @@ async function loop1(payload, label) {
     const badge = r.correction && r.correction.badge ? "\n" + r.correction.badge : "";
     $("l1-out").textContent = "Transcript: " + r.transcript + badge + "\nSaved tonight: " + inr(r.state.metrics.procrastination_tax_saved_inr);
     if (r.telegram) setTelegram(r.telegram);
+    if (r.prism) showPrism(r.prism);
     render(r.state);
   } catch (e) { $("l1-out").textContent = "Error: " + e.message; }
 }
@@ -422,6 +456,11 @@ async function streamLoop2Blob(blob) {
   stopAudio();
   streamAbort = new AbortController();
   const response = await fetch("/api/loop2/stream", { method: "POST", body: fd, credentials: "same-origin", signal: streamAbort.signal });
+  if (response.status === 401) {
+    $("judge-unlock").classList.remove("unlocked");
+    $("passcode").focus();
+    throw new Error("Unlock Judge Mode with the passcode first");
+  }
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));
     throw new Error(err.error || response.statusText);
@@ -527,10 +566,10 @@ $("unlock").onclick = async () => {
     await api("/api/auth/unlock", postJSON({ passcode: $("passcode").value }));
     $("passcode").value = "";
     await refreshAuth();
-  } catch (e) { $("lock-label").textContent = "Admin passcode did not match"; }
+  } catch (e) { $("lock-label").textContent = "Judge Mode passcode did not match"; }
 };
 $("reset").onclick = async () => {
-  if (!adminUnlocked) { $("lock-label").textContent = "Admin reset needs the passcode"; $("passcode").focus(); return; }
+  if (!adminUnlocked) { $("lock-label").textContent = "Unlock Judge Mode with the passcode first"; $("passcode").focus(); return; }
   loop2Session = null; loop2Log = []; stopAudio();
   render(await api("/api/reset", { method: "POST" }));
   $("l1-out").textContent = "Waiting for a kitchen voice note.";

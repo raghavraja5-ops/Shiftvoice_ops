@@ -183,6 +183,9 @@ def _require_ops():
 
 
 def _judge_gate(bucket="loop"):
+    denied = _require_ops()
+    if denied:
+        return denied
     if not _rate_ok(bucket) or not _global_rate_ok(bucket):
         return _json({"error": "rate limit exceeded"}, 429)
     return None
@@ -216,7 +219,7 @@ def api_catalog():
             {"method": "POST", "path": "/api/auth/lock", "about": "Clear the ops unlock cookie"},
             {"method": "GET", "path": "/api/auth/status", "about": "Whether the ops passcode is configured and whether this browser is unlocked"},
             {"method": "POST", "path": "/api/reset", "about": "Admin reload of seed-data.json. Requires the ops passcode."},
-            {"method": "POST", "path": "/api/loop1", "about": "Ops voice note: multipart field audio, or JSON {transcript}. Rate limited. Delivery corrections and mid-note undo are detected automatically."},
+            {"method": "POST", "path": "/api/loop1", "about": "Ops voice note: multipart field audio, or JSON {transcript}. Requires Judge Mode passcode. Rate limited. Delivery corrections and mid-note undo are detected automatically."},
             {"method": "POST", "path": "/api/loop1/correct", "about": "Live delivery correction. Rate limited."},
             {"method": "POST", "path": "/api/loop1/midnote", "about": "Mid-note undo-and-replace demo. Rate limited."},
             {"method": "POST", "path": "/api/loop3", "about": "Founder brief: multipart field audio, or JSON {question, language}. Rate limited."},
@@ -234,6 +237,7 @@ def api_catalog():
             {"method": "POST", "path": "/api/translate", "about": "Translate supplier restock drafts into the chosen Indian language"},
             {"method": "POST", "path": "/api/stockin/scan", "about": "Scan a kitchen delivery slip with Document AI and update stock"},
             {"method": "POST", "path": "/api/scan-slip", "about": "Scan a kitchen delivery slip with Document AI and update stock"},
+            {"method": "POST", "path": "/api/prism-triage", "about": "Sarvam Prism decision triage for a floor note. Requires Judge Mode passcode."},
             {"method": "GET", "path": "/fixtures/<name>", "about": "Day 1 demo audio fixtures and the sample delivery slip"},
         ],
         "examples": {
@@ -298,11 +302,13 @@ def api_health():
         "telegram": {**telegram_bot.status, **telegram_bot.allowlist_status(),
                      "enabled": telegram_bot.allowlist_status().get("enabled"),
                      "webhook_ready": telegram_bot.allowlist_status().get("webhook_ready")},
-        "judge_mode": "open",
+        "judge_mode": "passcode",
         "admin_reset": "passcode",
         "models": {"stt": sarvam.STT_MODEL, "llm_extract": sarvam.LLM_EXTRACT_MODEL,
                    "llm_brief": sarvam.LLM_BRIEF_MODEL, "tts": sarvam.TTS_MODEL,
-                   "translate": sarvam.TRANSLATE_MODEL, "document_ai": sarvam.DOC_AI_MODEL},
+                   "translate": sarvam.TRANSLATE_MODEL, "document_ai": sarvam.DOC_AI_MODEL,
+                   "prism": sarvam.PRISM_MODEL},
+        "prism_ready": demo.live_mode(),
         "languages": languages.catalog(),
         "state_db": "sqlite",
         "shared_persist": "postgres" if persist.enabled() else "sqlite-local",
@@ -887,6 +893,36 @@ def api_stockin_scan():
         return _json({"error": str(e)}, 400)
     except sarvam.SarvamError as e:
         return _json({"error": str(e)}, 502)
+    except Exception:
+        traceback.print_exc()
+        return _json({"error": "internal error"}, 500)
+
+
+@app.post("/api/prism-triage")
+def api_prism_triage():
+    denied = _judge_gate("loop")
+    if denied:
+        return denied
+    try:
+        fields, _files = _payload()
+        gate = _paid_gate(False)
+        if gate:
+            return gate
+        note = _clip(fields.get("state") or fields.get("transcript") or fields.get("text") or "")
+        if not note:
+            note = "Indiranagar rooftop full for 8 PM, Mutton Biryani khatam."
+        state_payload = fields.get("state") if isinstance(fields.get("state"), (dict, list)) else {
+            "note": note,
+            "outlet_context": "Spice Courtyard Indiranagar and Koramangala dinner service",
+        }
+        result = sarvam.prism_triage(state_payload)
+        state.save_prism(result)
+        _save_state()
+        return _json(result)
+    except ValueError as e:
+        return _json({"error": str(e)}, 400)
+    except sarvam.SarvamError as e:
+        return _json({"error": str(e), "live": False}, 502)
     except Exception:
         traceback.print_exc()
         return _json({"error": "internal error"}, 500)

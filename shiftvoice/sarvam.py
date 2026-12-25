@@ -20,6 +20,32 @@ TTS_MODEL = "bulbul:v4-flash"
 TRANSLATE_MODEL = "mayura:v1"
 TRANSLATE_FALLBACK_MODEL = "sarvam-translate:v1"
 DOC_AI_MODEL = "sarvam-vision-v1"
+PRISM_MODEL = "sarvam-prism"
+
+PRISM_QUESTIONS = {
+    "mid_note_undo": {
+        "type": "noul",
+        "instructions": "Does the speaker retract or undo an earlier item update mid-message?",
+    },
+    "escalate_telegram": {
+        "type": "noul",
+        "instructions": "Should this event immediately alert the floor manager on Telegram?",
+    },
+    "urgency": {
+        "type": "choice",
+        "instructions": "Classify operational urgency for dinner service.",
+        "criteria": {
+            "routine": "Normal dinner service update",
+            "rush_hour_priority": "Needs attention during rush hour",
+            "critical_vip_or_allergy": "VIP, allergy, or safety critical",
+        },
+    },
+    "service_impact": {
+        "type": "score",
+        "instructions": "Rate immediate guest impact from 1 (low) to 5 (high).",
+        "criteria": ["1 low", "2", "3", "4", "5 high"],
+    },
+}
 
 # Published PAYG rates (sarvam-api-notes.md), excl. GST. Used only to price measured usage.
 RATE_STT_PER_MIN = 0.49
@@ -351,6 +377,85 @@ def chat_stream(messages, model=LLM_BRIEF_MODEL, max_tokens=220, temperature=0.2
     except urllib.error.URLError as e:
         raise SarvamError(f"/v2/chat/completions stream network error: {e.reason}")
     chat_stream.last_ms = int((time.perf_counter() - t) * 1000)
+
+
+def _noul_prob(answer):
+    if not isinstance(answer, dict):
+        return None
+    if answer.get("noul") is not None:
+        return float(answer["noul"])
+    probs = answer.get("probabilities") or {}
+    if "yes" in probs:
+        return float(probs["yes"])
+    if "true" in probs:
+        return float(probs["true"])
+    return None
+
+
+def parse_prism_response(payload, latency_ms):
+    data = payload if isinstance(payload, dict) else {}
+    answers = data.get("answers") or {}
+    usage = data.get("usage") or {}
+    undo = answers.get("mid_note_undo") or {}
+    escalate = answers.get("escalate_telegram") or {}
+    urgency = answers.get("urgency") or {}
+    impact = answers.get("service_impact") or {}
+    return {
+        "live": True,
+        "model": data.get("model") or PRISM_MODEL,
+        "latency_ms": int(latency_ms),
+        "answers": answers,
+        "mid_note_undo": _noul_prob(undo),
+        "escalate_telegram": _noul_prob(escalate),
+        "urgency": urgency.get("choice"),
+        "urgency_confidence": urgency.get("confidence"),
+        "urgency_probabilities": urgency.get("probabilities") or {},
+        "service_impact": impact.get("score"),
+        "service_impact_confidence": impact.get("confidence"),
+        "usage": {
+            "input_tokens": usage.get("input_tokens"),
+            "output_tokens": usage.get("output_tokens"),
+        },
+    }
+
+
+def prism_fallback(state_text_or_dict):
+    return {
+        "live": False,
+        "model": PRISM_MODEL,
+        "latency_ms": 0,
+        "answers": {},
+        "mid_note_undo": None,
+        "escalate_telegram": None,
+        "urgency": None,
+        "urgency_confidence": None,
+        "urgency_probabilities": {},
+        "service_impact": None,
+        "service_impact_confidence": None,
+        "usage": {"input_tokens": None, "output_tokens": None},
+        "detail": "SARVAM_API_KEY is not set; Prism fallback is active",
+        "state": state_text_or_dict,
+    }
+
+
+def prism_triage(state_text_or_dict):
+    """Call Sarvam Prism Decisions API. Fallback only when the key is unset."""
+    if not (os.environ.get("SARVAM_API_KEY") or "").strip():
+        return prism_fallback(state_text_or_dict)
+    body = {
+        "model": PRISM_MODEL,
+        "state": state_text_or_dict,
+        "questions": PRISM_QUESTIONS,
+    }
+    status, raw, ms = _post(
+        "/v2/systemone",
+        json.dumps(body, ensure_ascii=False).encode(),
+        {"Content-Type": "application/json"},
+        timeout=60,
+    )
+    parsed = parse_prism_response(json.loads(raw), ms)
+    parsed["status"] = status
+    return parsed
 
 
 def ping():

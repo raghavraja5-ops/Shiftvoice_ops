@@ -187,9 +187,11 @@ class Loop2PolicyTests(unittest.TestCase):
         kor = next(table for table in reset["tables"] if table["table_id"] == "KOR-R4")
         self.assertEqual(kor["slots"]["20:00"], "free")
 
-    def test_judge_loop2_works_without_passcode(self):
+    def test_judge_loop2_requires_passcode(self):
         opened = self.client.post("/api/loop2", json={"transcript": TURN1, "source": "text"})
-        self.assertEqual(opened.status_code, 200)
+        self.assertEqual(opened.status_code, 401)
+        allowed = self.client.post("/api/loop2", json={"transcript": TURN1, "source": "text"}, headers=self.auth)
+        self.assertEqual(allowed.status_code, 200)
         self.assertEqual(self.client.post("/api/reset").status_code, 401)
 
 
