@@ -1,10 +1,11 @@
-"""Shifts, cover and hisaab. The agent talks; everything it can promise or save is decided here."""
+"""Shifts, cover and pay. The agent talks; everything it can promise or save is decided here."""
 import datetime as dt
+import functools
 import json
 import time
 
 from . import access, push
-from .config import LANGS, NEED, OUTLETS, PEOPLE, QUIET, RING, RULES, STATIONS
+from .config import LANGS, NEED, OUTLETS, PLACES, QUIET, RING, RULES, STATIONS
 from .store import bump, db, js, new_id
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -93,6 +94,12 @@ def shifts(ws, a, b, outlet=None, who=None):
     return db().rows(q + " order by day, start, station, id", *v)
 
 
+@functools.lru_cache(4096)
+def place(ws):
+    """Which restaurant this is. It never changes for a workspace."""
+    return PLACES[(db().one("select place from ws where id=?", ws) or {}).get("place") or "erode"]
+
+
 def rules(ws):
     return {**RULES, **js(db().one("select rules from ws where id=?", ws)["rules"], {})}
 
@@ -115,42 +122,39 @@ def log(ws, outlet, p, what, ok=True):
 
 # ---------- the sample restaurant ----------
 
-def create_demo():
-    ws = new_id()
+def create_demo(which="erode"):
+    ws, at = new_id(), PLACES[which]
     with db().tx():
-        db().put("ws", id=ws, created=time.time(), seen=time.time(), rules=json.dumps({"quiet": False}), checked="{}")  # a sample can be tried at any hour
-        for k, name, role, outlet, lang, pay, skills, _ in PEOPLE:
+        db().put("ws", id=ws, place=which, created=time.time(), seen=time.time(), rules=json.dumps({"quiet": False}), checked="{}")  # a sample can be tried at any hour
+        for k, name, role, outlet, lang, pay, skills, _ in at.people:
             db().put("people", id=f"{ws}.{k}", ws=ws, name=name, role=role, outlet=outlet, lang=lang, pay=pay, skills=json.dumps(skills))
         first = min((today().replace(day=1) - today()).days, -12)
         for off in range(first, 14):
-            for s in _plan(off):
-                state = "done" if off < 0 else "confirmed" if off < 2 and s[0] != "ramesh" else "planned"
+            for s in _plan(at, off):
+                state = "done" if off < 0 else "confirmed" if off < 2 and s[0] != at.star else "planned"
                 if off == 0:
                     state = "in" if STATIONS[s[2]][1] <= now().hour * 60 else "confirmed"
                     state = "done" if STATIONS[s[2]][2] <= now().hour * 60 else state
                 _add(ws, s[1], iso(off), s[2], f"{ws}.{s[0]}", state)
-        for who, by, off, kind, rs in (("ramesh", "senthil", -9, "extra", 1400), ("farook", "lakshmi", -7, "day_off", 0), ("palani", "prakash", -5, "extra", 1480), ("kavitha", "senthil", -4, "extra", 1400)):
+        for who, by, off, kind, rs in at.past:
             _past(ws, who, by, off, kind, rs)
-        s = db().one("select * from shifts where ws=? and person=? and day<? order by day desc", ws, f"{ws}.gokul", iso(-2))
+        s = db().one("select * from shifts where ws=? and person=? and day<? order by day desc", ws, f"{ws}.{at.short}", iso(-2))
         if s:
             db().run("update shifts set state='absent' where id=?", s["id"])
             db().put("shifts", id=new_id(), ws=ws, outlet=s["outlet"], day=s["day"], start=s["start"], end=s["end"], station=s["station"], person=None, state="short", was=s["person"])
-        for who, rs, off, state in (("murugan", 3000, -8, "agreed"), ("ramesh", 2000, -6, "agreed"), ("chitra", 2500, -3, "agreed"), ("lakshmi", 2000, 0, "pending")):
-            db().put("ledger", id=new_id(), ws=ws, outlet=_outlet(who), person=f"{ws}.{who}", kind="advance", amount=rs, day=iso(off), note="Advance", state=state, by="Karthik" if state == "agreed" else None, at=time.time() + off * 86400)
+        for who, rs, off, state in at.advances:
+            o = next(p[3] for p in at.people if p[0] == who)
+            db().put("ledger", id=new_id(), ws=ws, outlet=o, person=f"{ws}.{who}", kind="advance", amount=rs, day=iso(off), note="Advance", state=state, by=next(p[1] for p in at.people if p[2] == "manager" and p[3] == o) if state == "agreed" else None, at=time.time() + off * 86400)
     return ws
 
 
-def _outlet(key):
-    return next(p[3] for p in PEOPLE if p[0] == key)
-
-
-def _plan(off):
+def _plan(at, off):
     """Everyone at their main station, then people with a second skill fill what's still short."""
     out = []
-    for o in OUTLETS:
-        on = {p[0]: p[6][0] for p in PEOPLE if p[2] == "staff" and p[3] == o and (off - p[7]) % 7}
+    for o in at.outlets:
+        on = {p[0]: p[6][0] for p in at.people if p[2] == "staff" and p[3] == o and (off - p[7]) % 7}
         for st, n in NEED[o].items():
-            for p in PEOPLE:
+            for p in at.people:
                 if list(on.values()).count(st) >= n:
                     break
                 if p[0] in on and st in p[6] and on[p[0]] != st and list(on.values()).count(on[p[0]]) > NEED[o][on[p[0]]]:
@@ -393,9 +397,9 @@ def busy(pid):
     return db().one("select 1 from calls where person=? and state in ('ringing','live')", pid) is not None
 
 
-def ring(pid, ws, outlet, kind, sid, cover=None):
+def ring(pid, ws, outlet, kind, sid, cover=None, by=None):
     i = new_id()
-    db().put("calls", id=i, ws=ws, outlet=outlet, person=pid, kind=kind, cover=cover, shift=sid, state="ringing", at=time.time())
+    db().put("calls", id=i, ws=ws, outlet=outlet, person=pid, kind=kind, cover=cover, shift=sid, state="ringing", at=time.time(), by=by)
     push.call(i)
     return i
 
@@ -430,7 +434,7 @@ def ring_next(cid):
                 wait = True
             else:
                 _mark(cid, p["id"], "ringing", tries=p.get("tries", 0) + 1)
-                ring(p["id"], c["ws"], c["outlet"], "cover", c["shift"], cid)
+                ring(p["id"], c["ws"], c["outlet"], "cover", c["shift"], cid, c["by"])
                 return bump(c["ws"])
     if wait:
         return  # the clock comes back to it
@@ -453,7 +457,7 @@ def call_back(p, cid):
             raise Refuse("You're already on a call.")
         db().run("update covers set state='calling', pick=case when pick is null then null else ? end where id=?", p["id"], cid)
         _mark(cid, p["id"], "ringing", tries=2, firm=False)
-        ring(p["id"], c["ws"], c["outlet"], "cover", c["shift"], cid)
+        ring(p["id"], c["ws"], c["outlet"], "cover", c["shift"], cid, c["by"])
         bump(c["ws"])
 
 
@@ -640,7 +644,7 @@ def set_shift(actor, d):
         x = shift(p["ws"], d["id"])
         push.staff(p["id"], x["note"], x)
         if day <= iso(1):
-            queue_check(x)
+            queue_check(x, by=actor)
         log(p["ws"], p["outlet"], actor, f"{p['name']}: {STATIONS[st][0].lower()} {day_name(day)}")
         bump(p["ws"])
 
@@ -650,11 +654,11 @@ def set_shift(actor, d):
 def start_check(actor, ws, outlet=None, day=None):
     """Ring everyone who hasn't confirmed. Returns how many are being called."""
     n, day = 0, day or iso(1)
-    for o in OUTLETS if not outlet or outlet == "all" else [outlet]:
+    for o in place(ws).outlets if not outlet or outlet == "all" else [outlet]:
         if actor:
             access.need(actor, "cover.run", o)
         with db().tx():
-            k = sum(queue_check(s) for s in shifts(ws, day, day, o) if s["state"] == "planned" and s["person"])
+            k = sum(queue_check(s, by=actor) for s in shifts(ws, day, day, o) if s["state"] == "planned" and s["person"])
             if k:
                 log(ws, o, actor, f"Checked who's coming {day_name(day)}")
             n += k
@@ -663,14 +667,14 @@ def start_check(actor, ws, outlet=None, day=None):
     return n
 
 
-def queue_check(s, kind="check", at=None):
+def queue_check(s, kind="check", at=None, by=None):
     """Puts one check call in line. It rings now if the person's phone is free, or as soon as it is."""
     if db().one("select 1 from calls where shift=? and person=? and state in ('queued','ringing','live')", s["id"], s["person"]):
         return False
     if at is None and not busy(s["person"]) and not sleeping(s["ws"], s):
-        ring(s["person"], s["ws"], s["outlet"], kind, s["id"])
+        ring(s["person"], s["ws"], s["outlet"], kind, s["id"], by=by and by["id"])
     else:
-        db().put("calls", id=new_id(), ws=s["ws"], outlet=s["outlet"], person=s["person"], kind=kind, shift=s["id"], state="queued", at=at or time.time())
+        db().put("calls", id=new_id(), ws=s["ws"], outlet=s["outlet"], person=s["person"], kind=kind, shift=s["id"], state="queued", at=at or time.time(), by=by and by["id"])
     bump(s["ws"])
     return True
 
@@ -680,7 +684,7 @@ def check_one(actor, sid):
     access.need(actor, "cover.run", s["outlet"])
     if s["state"] not in ("planned", "confirmed") or not s["person"]:
         raise Refuse("There's nobody to call about that shift.")
-    if not queue_check(s):
+    if not queue_check(s, by=actor):
         raise Refuse("They're already being called.")
 
 
@@ -778,7 +782,20 @@ def hang_up(p, cid):
         end(cid, "declined" if c["state"] == "ringing" else "done")
 
 
-# ---------- hisaab ----------
+def asked_by(c):
+    """Who a call goes out for: the person who started it, or else the outlet's manager, whose job the search is. True if they started it."""
+    x = c["by"] and db().one("select * from people where id=?", c["by"])
+    if x:
+        return x, True
+    return db().one("select * from people where ws=? and active=1 and role!='staff' and (outlet=? or outlet is null) order by outlet is null", c["ws"], c["outlet"]), False
+
+
+def readers(c):
+    """Everyone but the caller themselves who can read this call."""
+    return [x["name"] for x in db().rows("select * from people where ws=? and active=1 and role!='staff' and id!=? order by role", c["ws"], c["person"]) if access.reads_call(x, c)]
+
+
+# ---------- pay ----------
 
 def month_of(day=None):
     return (day or iso())[:7]
@@ -846,7 +863,7 @@ def settle(actor, lid, yes):
 
 def approve_pay(actor, outlet, month=None):
     access.need(actor, "pay.approve", outlet)
-    if outlet not in OUTLETS:
+    if outlet not in place(actor["ws"]).outlets:
         raise Refuse("Pick one outlet first.")
     month = month or month_of()
     if db().one("select 1 from payruns where ws=? and outlet=? and month=?", actor["ws"], outlet, month):
@@ -917,7 +934,7 @@ def clean_limit(ws, key, value):
         return bool(value)
     if key == "stations" and isinstance(value, dict):
         o, st = value.get("outlet"), value.get("station")
-        if o not in OUTLETS or st not in NEED[o]:
+        if o not in place(ws).outlets or st not in NEED[o]:
             raise Refuse(f"{OUTLETS.get(o, 'That outlet')} doesn't run that station.")
         h = hours(ws, o, st)
         try:
@@ -986,7 +1003,7 @@ def change_rule(actor, key, value):
                     told.add(p["id"])
                     push.staff(p["id"], "changed", s)
                 if s["day"] <= iso(1):
-                    queue_check(s)
+                    queue_check(s, by=actor)
         else:
             db().run("update ws set rules=? where id=?", json.dumps({**r, key: value}), ws)
         log(ws, None, actor, f"New limit: {limit_text(key, value)}")
@@ -1035,7 +1052,7 @@ def add_person(actor, name, role, outlet=None, lang=None, pay=0, skills=(), own=
     access.need(actor, "team.manage")
     name = " ".join(str(name or "").split())[:40]
     outlet = None if role == "owner" else (actor["outlet"] or outlet)
-    if not any(c.isalpha() for c in name) or role not in access.ROLES or (role != "owner" and outlet not in OUTLETS):
+    if not any(c.isalpha() for c in name) or role not in access.ROLES or (role != "owner" and outlet not in place(actor["ws"]).outlets):
         raise Refuse("Give a name, a role and an outlet.")
     if not access.can_manage(actor, role, outlet):
         raise access.Denied("team.manage", "Only the owner can add a manager or an owner.")
@@ -1052,7 +1069,7 @@ def add_person(actor, name, role, outlet=None, lang=None, pay=0, skills=(), own=
         if len(ppl) >= 40:
             raise Refuse("This demo is limited to 40 people.")
         pid = new_id()
-        db().put("people", id=pid, ws=actor["ws"], name=name, role=role, outlet=outlet, lang=lang if lang in LANGS else "ta-IN", pay=pay, skills=json.dumps(skills), invited_by=actor["id"], own=own)
+        db().put("people", id=pid, ws=actor["ws"], name=name, role=role, outlet=outlet, lang=lang if lang in LANGS else place(actor["ws"]).lang, pay=pay, skills=json.dumps(skills), invited_by=actor["id"], own=own)
         p = db().one("select * from people where id=?", pid)
         log(actor["ws"], outlet, actor, f"Added {name}, {title(p).lower()}")
         bump(actor["ws"])

@@ -10,7 +10,7 @@ import simple_websocket
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 from . import access, engine, push, speech, view
-from .config import LANGS, OUTLETS
+from .config import LANGS, OUTLETS, PLACES
 from .live import Live
 from .store import bump, db, hashed, new_session, spend, who
 
@@ -93,7 +93,7 @@ def outlet_of(p, given):
     """Floor staff always act at their own outlet, whatever the browser sends."""
     if p["outlet"]:
         return p["outlet"]
-    return given if given in OUTLETS or given == "all" else "all"
+    return given if given in engine.place(p["ws"]).outlets else "all"
 
 
 # ---------- sign in ----------
@@ -103,9 +103,12 @@ def demo():
     ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "?").split(",")[0].strip()  # a soft limit; BOT_CAP_DAY is the hard one
     if not spend("ip:" + hashed(ip)[:16], 1, CAPS["ip"]):
         raise Bad("Too many new demos from this network today.", 429)
-    ws = engine.create_demo()
+    which = body().get("place") or "erode"
+    if which not in PLACES:
+        raise Bad("I don't know that restaurant.")
+    ws = engine.create_demo(which)
     ppl = db().rows("select * from people where ws=? order by rowid", ws)
-    return jsonify(people=[{"key": p["id"].split(".")[1], "name": p["name"], "role": p["role"], "role_name": access.ROLES[p["role"]], "title": engine.title(p),
+    return jsonify(place=which, name=PLACES[which].name, star=PLACES[which].star, people=[{"key": p["id"].split(".")[1], "name": p["name"], "role": p["role"], "role_name": access.ROLES[p["role"]], "title": engine.title(p),
                             "outlet": OUTLETS.get(p["outlet"], "All outlets"), "lang": LANGS[p["lang"]][0], "token": new_session(p)} for p in ppl])
 
 
@@ -201,12 +204,13 @@ def num(x):
 
 @app.get("/api/call/<cid>")
 def call_record(cid):
-    """What was said on a call about work. Calls a person makes themselves stay between them and the assistant."""
+    """What was said on a call, for those who may read it."""
     p = me()
     c = db().one("select * from calls where id=? and ws=?", cid, p["ws"])
-    if not c or c["kind"] == "talk":
+    if not c:
         raise Bad("I can't find that call.", 404)
-    access.need(p, "calls.view", c["outlet"])
+    if not access.reads_call(p, c):
+        raise access.Denied("calls.all" if c["kind"] == "talk" else "calls.view", "Only the owner can read that call." if c["kind"] == "talk" else "That belongs to the other outlet." if p["outlet"] else None)
     return jsonify(view.call(c, True))
 
 
@@ -224,7 +228,9 @@ def ringing():
     p = me()
     access.need(p, "calls.view")
     o = p["outlet"]
-    return jsonify(calls=[{"person": c["person"].split(".")[-1], "id": c["id"], "state": c["state"]} for c in db().rows("select * from calls where ws=? and state in ('ringing','live') and kind!='talk' order by at", p["ws"]) if o in (None, c["outlet"])])
+    last = db().one("select c.* from covers c join ws w on w.id=c.ws where c.ws=? and c.at>=w.created and c.state!='dropped' order by c.at desc", p["ws"])
+    name = lambda i: (db().one("select name from people where id=?", i) or {}).get("name")  # noqa: E731
+    return jsonify(cover=last and {"state": last["state"], "for": name(engine.shift(p["ws"], last["shift"])["was"]), "by": name(last["person"])}, calls=[{"person": c["person"].split(".")[-1], "id": c["id"], "state": c["state"]} for c in db().rows("select * from calls where ws=? and state in ('ringing','live') and kind!='talk' order by at", p["ws"]) if o in (None, c["outlet"])])
 
 
 class Hung(Response):
@@ -387,7 +393,7 @@ def page(p="index.html"):
 # ---------- the clock ----------
 
 KEEP_DAYS = 7
-TABLES = ("push", "people", "sessions", "invites", "shifts", "covers", "calls", "ledger", "notes", "payruns", "log")
+TABLES = ("push", "people", "sessions", "invites", "shifts", "covers", "calls", "ledger", "notes", "payruns", "asks", "log")
 
 
 def clean():

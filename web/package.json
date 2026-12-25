@@ -13,6 +13,7 @@
     "@fontsource-variable/anek-devanagari": "^6.0.0",
     "@fontsource-variable/anek-kannada": "^6.0.0",
     "@fontsource-variable/anek-tamil": "^6.0.0",
+    "@fontsource-variable/anek-telugu": "^6.0.0",
     "@fontsource-variable/lexend-deca": "^6.0.0",
     "@phosphor-icons/react": "^2.1.10",
     "clsx": "^2.1.1",

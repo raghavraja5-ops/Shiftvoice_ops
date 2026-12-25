@@ -11,14 +11,14 @@ PATH = os.environ.get("BOT_DB", os.path.join(os.path.dirname(os.path.dirname(os.
 LOCK = threading.RLock()
 
 SCHEMA = """
-create table if not exists ws(id text primary key, created real, seen real, rev integer default 1, rules text, checked text, demo integer default 1);
+create table if not exists ws(id text primary key, created real, seen real, rev integer default 1, rules text, checked text, demo integer default 1, place text);
 create table if not exists people(id text primary key, ws text, name text, role text, outlet text, lang text, pay integer default 0, skills text default '[]', active integer default 1, invited_by text);
 create table if not exists sessions(token text primary key, person text, ws text, created real);
 create table if not exists invites(code text primary key, person text, ws text, expires real, used real);
 create table if not exists shifts(id text primary key, ws text, outlet text, day text, start integer, end integer, station text, person text, state text, was text, note text);
 create index if not exists shifts_day on shifts(ws, day);
 create table if not exists covers(id text primary key, ws text, outlet text, shift text, state text, cap integer, people text, by text, at real, done_at real, person text, deal text);
-create table if not exists calls(id text primary key, ws text, outlet text, person text, kind text, cover text, shift text, state text, at real, answered real, ended real, outcome text, said text, log text default '[]', english text);
+create table if not exists calls(id text primary key, ws text, outlet text, person text, kind text, cover text, shift text, state text, at real, answered real, ended real, outcome text, said text, log text default '[]', english text, by text);
 create index if not exists calls_person on calls(ws, person, state);
 create table if not exists ledger(id text primary key, ws text, outlet text, person text, kind text, amount integer, day text, note text, state text, call text, by text, at real);
 create table if not exists notes(id text primary key, ws text, outlet text, person text, text text, at real, reply text, replied_by text, replied_at real);
@@ -47,7 +47,7 @@ class DB:
     def __init__(self):
         self.c, self.later = connect(), []
         self.c.executescript(SCHEMA)
-        for table, k, t in (("covers", "pick", "text"), ("covers", "asked_at", "real"), ("covers", "urged", "integer"), ("people", "own", "text")):  # added after the first version
+        for table, k, t in (("covers", "pick", "text"), ("covers", "asked_at", "real"), ("covers", "urged", "integer"), ("people", "own", "text"), ("calls", "by", "text"), ("ws", "place", "text")):  # added after the first version
             if k not in {r["name"] for r in self.c.execute(f"pragma table_info({table})")}:
                 self.c.execute(f"alter table {table} add column {k} {t}")
 

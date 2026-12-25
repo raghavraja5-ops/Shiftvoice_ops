@@ -4,7 +4,7 @@ import time
 
 from . import access, engine
 from .agent import month
-from .config import LANGS, NAME, NEED, OUTLETS, STATIONS
+from .config import LANGS, NEED, OUTLETS, STATIONS
 from .engine import iso, js
 from .store import db
 
@@ -19,6 +19,9 @@ def call(c, full=False):
     out = {"id": c["id"], "kind": c["kind"], "state": c["state"], "at": c["at"], "person": c["person"], "outcome": c["outcome"], "said": c["said"],
            "title": f"{STATIONS[s['station']][0]}, {engine.day_name(s['day'])}" if s else None, "time": engine.when(s) if s else None, "cover": c["cover"],
            "seconds": round(c["ended"] - c["answered"]) if c["ended"] and c["answered"] else None}
+    by = engine.asked_by(c)[0] if c["kind"] != "talk" else None
+    if by:
+        out["by"] = by["name"]
     if s:
         out["shift"] = shift(s)
     if full:
@@ -29,7 +32,8 @@ def call(c, full=False):
 def state(p, outlet, start=None):
     d, ws, can = db(), p["ws"], [k for k in access.PERMS if access.can(p, k)]
     ring = d.one("select * from calls where ws=? and person=? and state='ringing' order by at desc", ws, p["id"])
-    out = {"rev": d.one("select rev from ws where id=?", ws)["rev"], "now": time.time(), "today": iso(), "tomorrow": iso(1), "restaurant": NAME,
+    out = {"rev": d.one("select rev from ws where id=?", ws)["rev"], "now": time.time(), "today": iso(), "tomorrow": iso(1), "restaurant": engine.place(ws).name,
+           "owner": (d.one("select name from people where ws=? and role='owner' and active=1 order by rowid", ws) or {}).get("name"),
            "me": {"id": p["id"], "name": p["name"], "role": p["role"], "role_name": access.ROLES[p["role"]], "lang": p["lang"], "outlet": p["outlet"]},
            "can": can, "langs": {k: v[1] for k, v in LANGS.items()}, "ring": call(ring) if ring else None}
     return {**out, **(mine(p) if p["role"] == "staff" else lead(p, outlet, start))}
@@ -64,7 +68,7 @@ def cover(c, names):
 
 def lead(p, outlet, start):
     d, ws = db(), p["ws"]
-    outs = [p["outlet"]] if p["outlet"] else list(OUTLETS)
+    outs = [p["outlet"]] if p["outlet"] else engine.place(ws).outlets
     outlet = outlet if outlet in outs else "all" if len(outs) > 1 else outs[0]
     here = outs if outlet == "all" else [outlet]
     everyone = d.rows("select * from people where ws=? order by rowid", ws)
@@ -86,7 +90,7 @@ def lead(p, outlet, start):
     his, m = engine.hisaab(ws, paid), engine.month_of()
     r = engine.rules(ws)
     return {
-        "outlet": outlet, "outlets": [{"id": o, "name": OUTLETS[o]} for o in outs], "week": week, "stations": {k: {"name": v[0], "title": v[3]} for k, v in STATIONS.items()},
+        "outlet": outlet, "outlets": [{"id": o, "name": OUTLETS[o]} for o in outs], "week": week, "stations": {k: {"name": v[0], "title": v[3]} for k in engine.place(ws).stations for v in [STATIONS[k]]},
         "hours": {o: {k: {**h, "time": engine.when(h)} for k in NEED[o] for h in [engine.hours(ws, o, k)]} for o in outs},
         "shifts": [shift(s, names) for s in rows if s["state"] != "off"], "days": {iso(): day(iso()), iso(1): day(iso(1))},
         "people": [{"id": x["id"], "name": x["name"], "role": x["role"], "role_name": access.ROLES[x["role"]], "title": engine.title(x), "outlet": x["outlet"], "outlet_name": OUTLETS.get(x["outlet"], "All outlets"), "lang": LANGS[x["lang"]][0], "skills": js(x["skills"], []),
@@ -96,12 +100,11 @@ def lead(p, outlet, start):
         "advances": [{"id": x["id"], "person": names.get(x["person"]), "amount": x["amount"], "at": x["at"]} for x in d.rows(f"select * from ledger where ws=? and outlet in ({q}) and state='pending' order by at", ws, *here)],
         "notes": [{"id": x["id"], "person": names.get(x["person"]), "text": x["text"], "at": x["at"]} for x in d.rows(f"select * from notes where ws=? and outlet in ({q}) and replied_at is null order by at", ws, *here)],
         "asks": [{"id": x["id"], "person": names.get(x["person"]), "text": engine.limit_text(x["key"], js(x["value"])), "means": engine.effect(ws, x["key"], js(x["value"])), "at": x["at"]} for x in d.rows("select * from asks where ws=? and state='pending' and (? or person=?) order by at", ws, p["role"] == "owner", p["id"])],
-        "owner": next((x["name"] for x in everyone if x["role"] == "owner" and x["active"]), None),
-        "calls": [call(c) for c in d.rows(f"select * from calls where ws=? and outlet in ({q}) and kind!='talk' and state!='queued' order by at desc limit 40", ws, *here)],
+        "calls": [call(c) for c in d.rows(f"select * from calls where ws=? and (outlet in ({q}) or outlet is null) and state!='queued' order by at desc limit 80", ws, *here) if access.reads_call(p, c) and (c["kind"] != "talk" or c["state"] != "live")][:40],
         "pay": [{"id": x["id"], "name": x["name"], "outlet_name": OUTLETS[x["outlet"]], "role": x["role"], **his[x["id"]]} for x in paid],
         "month": {"id": m, "name": f"{engine.today():%B}", "approved": {x["outlet"]: {"by": x["by"], "at": x["at"], "total": x["total"]} for x in d.rows("select * from payruns where ws=? and month=?", ws, m)}},
         "stats": [{"outlet": OUTLETS[o], **month(ws, o)} for o in here],
         "limits": {k: r[k] for k in ("max_extra", "min_rest", "no_off", "max_covers", "paid_leaves", "check_at", "auto", "quiet")},
-        "matrix": access.matrix(), "roles": access.ROLES, "may_add": [k for k in access.ROLES if access.can_manage(p, k, p["outlet"] or next(iter(OUTLETS)))],
+        "matrix": access.matrix(), "roles": access.ROLES, "may_add": [k for k in access.ROLES if access.can_manage(p, k, p["outlet"] or outs[0])],
         "log": [{"id": x["id"], "at": x["at"], "who": x["person"], "what": x["what"], "ok": bool(x["allowed"])} for x in d.rows("select * from log where ws=? order by id desc limit 100", ws) if x["outlet"] in here or (x["outlet"] is None and p["outlet"] is None)][:40],
     }

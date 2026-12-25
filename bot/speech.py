@@ -13,11 +13,11 @@ from urllib.parse import urlencode
 import requests
 from websockets.sync.client import connect
 
-from .config import LANGS, OUTLETS, STATIONS
+from .config import LANGS, STATIONS
 
 HTTP = requests.Session()
 HTTP.mount("https://", requests.adapters.HTTPAdapter(pool_connections=4, pool_maxsize=32))
-TERMS = [s[0].lower() for s in STATIONS.values()] + list(OUTLETS.values()) + ["shift", "leave", "extra pay", "advance", "limit", "salary", "rupees", "parotta master"]
+TERMS = ["shift", "leave", "extra pay", "advance", "limit", "salary", "rupees"]
 RATE = 24000  # samples a second of the voice going out
 
 
@@ -130,9 +130,10 @@ def english(text, about="Speaker: a restaurant worker. Listener: the manager."):
 BORROWED = set("ok okay yes yeah yep no thanks thank hello hi hey bye sorry please sure super fine shift leave pay salary money extra advance off day today tomorrow work working call late time manager owner limit sir madam boss one two three am pm rupees".split())
 ENGLISH = set("i you we he she it they is are was be do does did have has can can't could will won't would should not don't didn't i'm it's the a an my your his her their our me us them to for from in on at of and but or if what what's when where who who's why how much many come coming came get got give need want that this these there then because back tell ask know think just more than really about with list show put make change add up down any some all like speak talk every".split())
 HINDI = set("main mein mai nahi nahin hai hain hoon hun kal aaj kya kaise kab aap mujhe mera meri aaunga paunga raha rahi theek thik karo karna bolo".split())
-WANTS = {"en-IN": r"\b(in|speak|talk) english\b|english[- ]?(la|le|ல|லே|mein|me|में|நல்லா)|இங்கிலீஷ்\s?(ல|லே|லயே|ல்|இல்)|अंग्रेज़?ी में|இன் இங்கிலீஷ்", "ta-IN": r"\b(in|speak|talk) tamil\b|tamil[- ]?(la|le|ல|லே)|தமிழ்\s?(ல|லே|லயே|ல்|இல்)|தமிழில்|तमिल में",
-         "hi-IN": r"\b(in|speak|talk) hindi\b|hindi[- ]?(la|le|ல|mein|me|में)|ஹிந்தி\s?(ல|லே|யில்)|இந்தி\s?(ல|யில்)|हिंदी में|हिन्दी में", "kn-IN": r"\b(in|speak|talk) kannada\b|kannada[- ]?(la|dalli|ல)|கன்னட\S*\s?(ல|த்துல|த்தில்)|ಕನ್ನಡದಲ್ಲಿ"}
-SPEAK = re.compile(r"speak|talk|reply|say|பேசு|பேச|சொல்லு|ஸ்பீக்|டாக்|बोल|बात|ಮಾತ", re.I)
+WANTS = {"en-IN": r"\b(in|speak|talk) english\b|english[- ]?(la|le|ல|லே|mein|me|में|நல்லா)|இங்கிலீஷ்\s?(ல|லே|லயே|ல்|இல்)|अंग्रेज़?ी में|இன் இங்கிலீஷ்|ఇంగ్లీష్\s?లో|ಇಂಗ್ಲಿಷ್\s?(ನಲ್ಲಿ|ಅಲ್ಲಿ)", "ta-IN": r"\b(in|speak|talk) tamil\b|tamil[- ]?(la|le|ல|லே)|தமிழ்\s?(ல|லே|லயே|ல்|இல்)|தமிழில்|तमिल में|తమిళంలో|ತಮಿಳಲ್ಲಿ",
+         "hi-IN": r"\b(in|speak|talk) hindi\b|hindi[- ]?(la|le|ல|mein|me|में)|ஹிந்தி\s?(ல|லே|யில்)|இந்தி\s?(ல|யில்)|हिंदी में|हिन्दी में|హిందీలో|ಹಿಂದಿಯಲ್ಲಿ|ಹಿಂದಿಲಿ", "kn-IN": r"\b(in|speak|talk) kannada\b|kannada[- ]?(la|dalli|ல)|கன்னட\S*\s?(ல|த்துல|த்தில்)|ಕನ್ನಡದಲ್ಲಿ|कन्नड़? में|కన్నడలో",
+         "te-IN": r"\b(in|speak|talk) telugu\b|telugu[- ]?(lo|la|mein|me)|తెలుగులో|தெலுங்கு\s?(ல|லே)|तेलुगु में|ತೆಲುಗಿನಲ್ಲಿ|ತೆಲುಗಲ್ಲಿ"}
+SPEAK = re.compile(r"speak|talk|reply|say|பேசு|பேச|சொல்லு|ஸ்பீக்|டாக்|बोल|बात|ಮಾತ|మాట్లాడ|చెప్ప", re.I)
 
 
 def script(text):
@@ -185,6 +186,8 @@ def choose(own, auto, home, now=None, sure=None):
         return auto, "en-IN"
     if home != "hi-IN" and len(w) >= 3 and sum(x in HINDI for x in w) / len(w) >= 0.4:
         return auto, "hi-IN"
+    if now == "en-IN" and any(x in ENGLISH for x in w):
+        return auto, now  # already talking in English
     if home != "en-IN" and len(w) >= 2 and not all(x in BORROWED or x in ENGLISH for x in w):
         return own or auto, home  # their own language, spelt in English letters
     return ((own or auto) if now == home else (auto or own)), now
@@ -195,8 +198,8 @@ def choose(own, auto, home, now=None, sure=None):
 class Ears:
     """Two live transcripts side by side. Tells its owner when someone starts talking, what it hears so far, and the finished sentence."""
 
-    def __init__(self, lang, now, names, on_start, on_partial, on_final):
-        self.now, self.terms, self.sure = now, (list(names)[:32] + TERMS)[:50], None
+    def __init__(self, lang, now, names, words, on_start, on_partial, on_final):
+        self.now, self.terms, self.sure = now, (list(words) + TERMS + list(names))[:50], None
         self.lang, self.on_start, self.on_partial, self.on_final = lang, on_start, on_partial, on_final
         self.lock, self.socks, self.got, self.timer, self.closed, self.retries = threading.Lock(), {}, {}, None, False, 0
         for k in ("own", "auto"):
@@ -280,7 +283,11 @@ class Ears:
 
 # ---------- speaking ----------
 
-RUPEES = {"hi-IN": "रुपये", "ta-IN": "ரூபாய்", "kn-IN": "ರೂಪಾಯಿ"}
+RUPEES = {"hi-IN": "रुपये", "ta-IN": "ரூபாய்", "kn-IN": "ರೂಪಾಯಿ", "te-IN": "రూపాయలు"}
+
+
+# How each language says a time of day: the part of the day by the hour it starts, the word for o'clock, and what joins two times.
+DAY = {"hi-IN": ("सुबह", "दोपहर", "शाम", "रात", "बजे", " से ", " तक"), "kn-IN": ("ಬೆಳಿಗ್ಗೆ", "ಮಧ್ಯಾಹ್ನ", "ಸಂಜೆ", "ರಾತ್ರಿ", "ಗಂಟೆ", "ಯಿಂದ ", "ವರೆಗೆ"), "te-IN": ("ఉదయం", "మధ్యాహ్నం", "సాయంత్రం", "రాత్రి", "గంటల", " నుంచి ", " వరకు")}
 
 
 def _part(h):
@@ -292,7 +299,7 @@ def _clock(m):
     return f"{_part(h)} {m[1]}{m[2] or ''} மணி"
 
 
-STATION = re.compile("|".join([k for k in STATIONS] + ["பரோட்டா", "பிரியாணி", "தோசை", "மீல்ஸ்", "கவுண்டர்", "சர்வீஸ்", "கிளீனிங்", "shift-க்கு", "ஷிஃப்ட்"]), re.I)
+STATION = re.compile("|".join([k for k in STATIONS] + ["தந்தூரி", "கறி", "பரோட்டா", "பிரியாணி", "தோசை", "மீல்ஸ்", "கவுண்டர்", "சர்வீஸ்", "கிளீனிங்", "shift-க்கு", "ஷிஃப்ட்"]), re.I)
 
 
 def local(text, lang):
@@ -304,8 +311,17 @@ def local(text, lang):
         if not STATION.search(text):
             text = re.sub(r"யாரும(?:ே|்)?\s?வரல(ை)?(ங்க)?(?![\u0b80-\u0bff])", "எல்லாரும் வராங்க", text)
             text = re.sub(r"(எல்லாரும் வராங்க)([,. ]+(மத்தபடி )?எல்லாரும் வராங்க)+", r"\1", text)
-    if lang != "ta-IN" or not re.search(r"\d\s?[ap]\.?m", text, re.I):
+    if lang == "en-IN" or not re.search(r"\d\s?[ap]\.?m", text, re.I):
         return text
+    if lang in DAY:
+        *parts, oclock, since, till = DAY[lang]
+
+        def at(m):
+            h = int(m[1]) % 12 + (12 if m[3].lower().startswith("p") else 0)
+            return f"{parts[0 if 4 <= h < 12 else 1 if h < 16 and h >= 12 else 2 if 16 <= h < 19 else 3]} {m[1]}{m[2] or ''} {oclock}"
+        one = r"(\d{1,2})(:\d\d)?\s?([ap]\.m\.|[ap]m\b)"
+        text = re.sub(one + r"\s*(?:to|-|–)\s*" + one, lambda m: at(m) + since + at([None, m[4], m[5], m[6]]) + till, text, flags=re.I)
+        return re.sub(one, at, text, flags=re.I)
     t = r"(\d{1,2})(:\d\d)?\s?([ap]\.m\.|[ap]m\b)"
     text = re.sub(t + r"\s*(?:to|-|–|முதல்)\s*" + r"(?=\d{1,2}(?::\d\d)?\s?[ap]\.?m)", lambda m: _clock(m) + "யில இருந்து ", text, flags=re.I)
     text = re.sub(r"(இருந்து )" + t + r"(?!\s*(?:வரை|மணி))", lambda m: m[1] + _clock([None, m[2], m[3], m[4]]) + " வரைக்கும்", text, flags=re.I)

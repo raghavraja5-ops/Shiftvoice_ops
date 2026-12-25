@@ -4,7 +4,7 @@ ROLES = {"staff": "Staff", "manager": "Manager", "owner": "Owner"}
 
 ALL, LEAD, OWNER = {"staff", "manager", "owner"}, {"manager", "owner"}, {"owner"}
 PERMS = {
-    "own.view": ("See own shifts and hisaab", ALL),
+    "own.view": ("See own shifts and pay record", ALL),
     "own.shift": ("Confirm or give up own shift", ALL),
     "own.advance": ("Ask for an advance", {"staff", "manager"}),
     "roster.view": ("See everyone's shifts", LEAD),
@@ -12,7 +12,8 @@ PERMS = {
     "cover.run": ("Call people to cover a shift", LEAD),
     "pay.view": ("See staff pay records", LEAD),
     "pay.approve": ("Approve advances and the pay list", LEAD),
-    "calls.view": ("Read call records", LEAD),
+    "calls.view": ("Read calls about shifts", LEAD),
+    "calls.all": ("Read calls that staff and managers start", OWNER),
     "team.manage": ("Add and remove people", LEAD),
     "rules.change": ("Change the limits", OWNER),
 }
@@ -40,6 +41,13 @@ def sees_pay(viewer, person):
     if viewer["id"] == person["id"] or viewer["role"] == "owner":
         return True
     return viewer["role"] == "manager" and person["role"] == "staff" and person["outlet"] == viewer["outlet"]
+
+
+def reads_call(viewer, call):
+    """A manager reads calls about shifts at their outlet, and their own. The owner reads every call, also the ones people start themselves."""
+    if viewer["role"] == "staff":
+        return False
+    return viewer["role"] == "owner" or viewer["id"] == call["person"] or call["kind"] != "talk" and can(viewer, "calls.view", call["outlet"])
 
 
 def can_manage(viewer, role, outlet):

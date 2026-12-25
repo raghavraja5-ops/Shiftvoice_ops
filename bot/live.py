@@ -11,7 +11,7 @@ import simple_websocket
 from . import engine, speech
 from .agent import Agent
 
-HMM = set("hmm hm mm mhm haan han haa ha ok okay achha accha acha right yes yeah ji sari seri aama aam howdu hau sari हाँ हां हम्म अच्छा जी ठीक ஆமா ஆமாங்க சரி சரிங்க ஓகே ம் ஹ்ம் ಹೌದು ಸರಿ ಹಾ ಹ್ಮ್".split())
+HMM = set("hmm hm mm mhm haan han haa ha ok okay achha accha acha right yes yeah ji sari seri aama aam howdu hau sari हाँ हां हम्म अच्छा जी ठीक ஆமா ஆமாங்க சரி சரிங்க ஓகே ம் ஹ்ம் ಹೌದು ಸರಿ ಹಾ ಹ್ಮ್ అవును సరే ఆ ఊ హా".split())
 QUIET, GIVE_UP, LONGEST = 11, 24, 360  # seconds
 
 
@@ -41,7 +41,7 @@ class Live:
         self.quiet, self.nudged, self.over, self.began = time.time(), False, False, time.time()
         self.t_final, self.waits = None, []
         self.mouth = speech.Mouth(self.audio, self.idle)
-        self.ears = speech.Ears(person["lang"], lambda: self.a.lang, self.a.names(), self.starts, self.partial, self.final)
+        self.ears = speech.Ears(person["lang"], lambda: self.a.lang, self.a.names(), self.a.words(), self.starts, self.partial, self.final)
 
     # ---------- to the browser ----------
 
@@ -205,13 +205,14 @@ class Live:
 
     def log(self, who, text, lang):
         i = engine.line(self.call["id"], who, text, lang)
-        if i is not None and lang != "en-IN" and self.call["kind"] != "talk":
+        if i is not None and lang != "en-IN":
             threading.Thread(target=lambda: engine.line_en(self.call["id"], i, self.plain(who, text, lang)), daemon=True).start()
 
     def plain(self, who, text, lang):
         """English for the manager, who may not read the language of the call."""
         name = self.p["name"]
-        who = f"Speaker: the restaurant's AI assistant. Listener: {name}." if who == "bot" else f"Speaker: {name}, a restaurant worker. Listener: the restaurant's AI assistant."
+        job = "a restaurant worker" if self.p["role"] == "staff" else f"the restaurant's {self.p['role']}"
+        who = f"Speaker: someone calling for the restaurant. Listener: {name}, {job}." if who == "bot" else f"Speaker: {name}, {job}. Listener: someone calling for the restaurant."
         return speech.english(text, who) or speech.translate(text, lang)
 
     def watch(self):
@@ -227,7 +228,7 @@ class Live:
 
     def run(self):
         threading.Thread(target=self.work, daemon=True).start()
-        self.send(t="ready", call=self.call["id"], kind=self.call["kind"], rate=speech.RATE)
+        self.send(t="ready", call=self.call["id"], kind=self.call["kind"], rate=speech.RATE, readers=engine.readers(self.call))
         self.said("", note=self.a.opening())
         try:
             while not self.over:
