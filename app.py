@@ -277,6 +277,14 @@ def favicon():
     return Response(status=204)
 
 
+@app.get("/sandbox.js")
+def sandbox_js():
+    path = os.path.join(STATIC_DIR, "sandbox.js")
+    with open(path, "rb") as f:
+        data = f.read()
+    return Response(data, mimetype="application/javascript; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/og.jpg")
 def og_image():
     path = os.path.join(STATIC_DIR, "og.jpg")
