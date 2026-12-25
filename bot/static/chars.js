@@ -1,0 +1,18 @@
+// The team. Each bot is an object from an Indian restaurant with a face.
+const EYES = (x, y, g = 15, r = 5.2, fill = '#1a1412') => `<g class="eyes" fill="${fill}"><ellipse cx="${x - g / 2}" cy="${y}" rx="${r * .78}" ry="${r}"/><ellipse cx="${x + g / 2}" cy="${y}" rx="${r * .78}" ry="${r}"/><circle cx="${x - g / 2 + 1.4}" cy="${y - 2}" r="1.4" fill="#fff"/><circle cx="${x + g / 2 + 1.4}" cy="${y - 2}" r="1.4" fill="#fff"/></g>`;
+const CHARS = {
+  // a handi with a loose lid
+  kitchen: `<g class="lid"><path d="M22 36c2-13 14-19 28-19s26 6 28 19z" fill="#ffb81c"/><path d="M22 36c2-13 14-19 28-19-9 3-14 9-15 19z" fill="#ffd36b"/><circle cx="50" cy="14" r="5" fill="#ffb81c"/><rect x="18" y="34" width="64" height="7" rx="3.5" fill="#e89a00"/></g>
+    <path d="M14 47c0-3 2-5 5-5h62c3 0 5 2 5 5 0 25-13 43-36 43S14 72 14 47z" fill="#ffb81c"/><path d="M66 42h15c3 0 5 2 5 5 0 25-13 43-36 43 14-6 21-24 16-48z" fill="#e89a00" opacity=".55"/>${EYES(50, 60, 20, 7)}<path d="M44 73q6 5 12 0" fill="none" stroke="#1a1412" stroke-width="2.6" stroke-linecap="round"/>`,
+  // a counter bell
+  counter: `<circle cx="50" cy="20" r="6" fill="#d98a00"/><path d="M16 74c0-27 13-47 34-47s34 20 34 47z" fill="#ffb81c"/><path d="M60 29c15 5 24 23 24 45H66c2-17 1-33-6-45z" fill="#e89a00" opacity=".6"/><rect x="10" y="73" width="80" height="11" rx="5.500" fill="#1a1412"/>${EYES(48, 55, 17, 6)}`,
+  // a stacked tiffin
+  orders: `<path d="M34 24c0-9 6-13 16-13s16 4 16 13" fill="none" stroke="#1c48c4" stroke-width="5"/><rect x="22" y="23" width="56" height="15" rx="6" fill="#6b97ff"/><rect x="19" y="37" width="62" height="28" rx="6" fill="#2f6bff"/><rect x="22" y="64" width="56" height="24" rx="7" fill="#1c48c4"/><path d="M68 37h7a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6h-7z" fill="#1c48c4" opacity=".5"/>${EYES(48, 51, 17, 6, '#fff').replaceAll('fill="#fff"/></g>', 'fill="#1a1412"/></g>').replaceAll('r="1.4" fill="#fff"', 'r="2.4" fill="#1a1412"')}`,
+  // a banana leaf
+  bookings: `<path d="M50 8c24 16 32 38 24 62-5 13-14 20-24 22-10-2-19-9-24-22C18 46 26 24 50 8z" fill="#2ba665"/><path d="M50 8c24 16 32 38 24 62-5 13-14 20-24 22z" fill="#1b7f49"/><path d="M50 16v72M50 32l13-7M50 32l-13-7M50 76l17-9M50 76l-17-9" stroke="#8fe0b3" stroke-width="2" fill="none" stroke-linecap="round"/>${EYES(50, 52, 19, 6, '#fff').replaceAll('r="1.4" fill="#fff"', 'r="2.6" fill="#0d3b22"')}`,
+  // a rice sack
+  stores: `<path d="M34 24l-7-12c8 3 14 4 23 1 9 3 15 2 23-1l-7 12z" fill="#d99a62"/><rect x="32" y="22" width="36" height="6" rx="3" fill="#7d431a"/><path d="M31 27h38c12 12 17 27 15 47-1 9-6 14-14 14H30c-8 0-13-5-14-14-2-20 3-35 15-47z" fill="#d99a62"/><path d="M62 27h7c12 12 17 27 15 47-1 9-6 14-14 14H60c12-16 13-39 2-61z" fill="#a9672f" opacity=".6"/>${EYES(48, 54, 18, 6)}`,
+  // the bookkeeper, with a moustache
+  munshi: `<path d="M20 34c0-15 13-23 30-23s30 8 30 23z" fill="#fff"/><path d="M20 34c0-15 13-23 30-23-8 5-12 13-12 23z" fill="#f0d9ea"/><circle cx="50" cy="22" r="4.500" fill="#ffb81c"/><rect x="14" y="32" width="72" height="56" rx="24" fill="#8a3479"/><path d="M62 32c13 0 24 11 24 24v8c0 13-11 24-24 24 9-14 9-42 0-56z" fill="#5f1f53" opacity=".7"/>${EYES(50, 52, 19, 6, '#fff').replaceAll('r="1.4" fill="#fff"', 'r="2.6" fill="#2b0c25"')}<path d="M50 65c-5-5-13-4-18 2 6 1 7 5 18 2 11 3 12-1 18-2-5-6-13-7-18-2z" fill="#1a1412"/>`,
+};
+const face = (id, size = 44) => { const s = document.createElement('span'); s.className = 'face f-' + id; s.style.width = s.style.height = size + 'px'; s.setAttribute('aria-hidden', 'true'); s.innerHTML = `<svg viewBox="0 0 100 100">${CHARS[id]}</svg>`; return s; };
