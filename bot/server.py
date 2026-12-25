@@ -14,8 +14,9 @@ from .store import bump, db, hashed, js, new_id, new_session, spend, who
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder=None)
+app.json.sort_keys = False
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
-CAPS = {"day": int(os.environ.get("BOT_CAP_DAY", 4000)), "ws": int(os.environ.get("BOT_CAP_WS", 200)), "ip": int(os.environ.get("BOT_CAP_IP", 60))}
+CAPS = {"day": int(os.environ.get("BOT_CAP_DAY", 1500)), "ws": int(os.environ.get("BOT_CAP_WS", 200)), "ip": int(os.environ.get("BOT_CAP_IP", 60))}
 VOICE, VLOCK = collections.OrderedDict(), threading.Lock()
 
 
@@ -133,7 +134,7 @@ def voice(text, lang):
 
 @app.post("/api/demo")
 def demo():
-    ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "?").split(",")[-1].strip()
+    ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "?").split(",")[0].strip()  # a soft limit; BOT_CAP_DAY is the hard one
     if not spend("ip:" + hashed(ip)[:16], 1, CAPS["ip"]):
         raise Bad("Too many new demos from this network today.", 429)
     ws = engine.create_demo()
