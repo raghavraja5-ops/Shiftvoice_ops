@@ -26,8 +26,7 @@ KEYTERMS = [
     "Indiranagar", "Koramangala", "Spice Courtyard", "rooftop", "indoor", "6-top", "10-top",
     "Mutton Biryani", "Paneer Tikka", "Paneer", "Chicken Biryani", "Butter Chicken", "Chicken 65",
     "Ghee Roast Mutton", "Meen Kuzhambu", "Dal Makhani", "Masala Dosa", "Filter Coffee",
-    "khatam", "rendu", "bacha hai", "86", "restock", "supplier",
-    "FreshCrate", "damaged", "crates", "Do nahi", "ek damaged hai",
+    "khatam", "rendu", "bacha hai", "86", "kg", "KOR-R4", "restock", "supplier",
 ]
 
 
@@ -88,9 +87,10 @@ def transcribe(audio: bytes, filename="note.webm", content_type="audio/webm", mo
     d = json.loads(raw)
     suffix = os.path.splitext(filename)[1] or ".bin"
     secs = audio_duration_seconds(audio, suffix)
+    from normalize import normalize_transcript
     return {
         "status": status,
-        "transcript": (d.get("transcript") or "").strip(),
+        "transcript": normalize_transcript(d.get("transcript") or ""),
         "language_code": d.get("language_code"),
         "language_probability": d.get("language_probability"),
         "ms": ms,
@@ -162,6 +162,48 @@ def tts(text, language_code="en-IN", speaker=None):
     }
 
 
+def chat_stream(messages, model=LLM_BRIEF_MODEL, max_tokens=220, temperature=0.2):
+    """Yield content tokens from sarvam-105b-conversations as they arrive."""
+    body = {
+        "model": model,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+        "stream": True,
+    }
+    req = urllib.request.Request(
+        BASE + "/v2/chat/completions",
+        data=json.dumps(body).encode(),
+        headers={"api-subscription-key": _key(), "Content-Type": "application/json"},
+    )
+    t = time.perf_counter()
+    try:
+        with urllib.request.urlopen(req, timeout=60) as response:
+            for raw in response:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                payload = line[5:].strip()
+                if payload == "[DONE]":
+                    break
+                try:
+                    data = json.loads(payload)
+                except Exception:
+                    continue
+                delta = (((data.get("choices") or [{}])[0].get("delta") or {}).get("content")) or ""
+                if delta:
+                    yield delta
+    except urllib.error.HTTPError as e:
+        msg = e.read().decode("utf-8", "replace")[:400]
+        raise SarvamError(f"/v2/chat/completions stream HTTP {e.code}: {msg}")
+    except urllib.error.URLError as e:
+        raise SarvamError(f"/v2/chat/completions stream network error: {e.reason}")
+    chat_stream.last_ms = int((time.perf_counter() - t) * 1000)
+
+
 def ping():
+    if not (os.environ.get("SARVAM_API_KEY") or "").strip():
+        return {"status": 200, "content": "demo", "ms": 0, "model": "demo-sample",
+                "mode": "demo", "detail": "SARVAM_API_KEY is not set; sample mode is active"}
     r = chat([{"role": "user", "content": "Reply with the single word ok"}], model="sarvam-105b", max_tokens=200)
-    return {"status": r["status"], "content": r["content"].strip(), "ms": r["ms"], "model": r["model"]}
+    return {"status": r["status"], "content": r["content"].strip(), "ms": r["ms"], "model": r["model"], "mode": "live"}

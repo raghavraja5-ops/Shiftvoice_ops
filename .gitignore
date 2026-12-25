@@ -1,7 +1,10 @@
-*.db
 data/
+*.db
+*.db-journal
 __pycache__/
+*.pyc
+.venv/
 .env
-*.log
+.env.*
+.pglite/
 .DS_Store
-node_modules/

@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShiftVoice OS · Spice Courtyard</title>
+<meta property="og:title" content="ShiftVoice OS">
+<meta property="og:image" content="/og.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  :root { --bg:#14110f; --panel:#1f1a17; --panel2:#28211d; --ink:#f6efe6; --muted:#b9aa9c; --accent:#f0a23a; --red:#e5533d; --green:#4caf7d; --amber:#e0b341; --line:#3a302a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Tamil", "Noto Sans Kannada", "Noto Sans Devanagari", sans-serif; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 22px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:20px; }
+  header h1 span { color:var(--accent); }
+  header .sub { color:var(--muted); font-size:12px; }
+  .lies { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; padding:12px 22px 0; }
+  .lie { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .lie b { color:var(--accent); }
+  main { display:grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1.2fr) minmax(260px, 340px); gap:14px; padding:14px 22px 22px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; overflow-x:auto; }
+  .card h2 { margin:0 0 8px; font-size:15px; }
+  .card h2 small { color:var(--muted); font-weight:400; margin-left:6px; }
+  button { background:var(--accent); color:#1a120a; border:0; border-radius:9px; padding:8px 12px; font-weight:600; cursor:pointer; margin:3px 4px 3px 0; }
+  button.secondary { background:var(--panel2); color:var(--ink); border:1px solid var(--line); }
+  button.rec { background:var(--red); color:white; }
+  button:disabled { opacity:.5; cursor:wait; }
+  textarea, input { width:100%; background:var(--panel2); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:8px; font:inherit; }
+  .muted { color:var(--muted); }
+  .out { background:var(--panel2); border-radius:8px; padding:8px 10px; margin-top:8px; white-space:pre-wrap; min-height:20px; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; margin:2px 4px 2px 0; background:var(--panel2); border:1px solid var(--line); }
+  .p-86 { background:var(--red); color:white; }
+  .p-low, .p-low_below_par { background:var(--amber); color:#1a120a; }
+  .p-ok { background:#1f3b2d; color:#9fe3bd; }
+  .badge { background:#3b2320; border-left:4px solid var(--red); padding:6px 10px; border-radius:6px; margin:4px 0; }
+  .badge.soft { background:#3b3420; border-left-color:var(--amber); }
+  .feed-item { border-left:3px solid var(--accent); padding:6px 0 6px 10px; margin:8px 0; }
+  .feed-item .when { color:var(--muted); font-size:12px; }
+  .kpi { background:var(--panel2); border-radius:10px; padding:8px 10px; margin:6px 0; }
+  .kpi .l { color:var(--muted); font-size:12px; }
+  .kpi .v { font-size:22px; font-weight:700; }
+  .kpi.saved .v { color:var(--accent); }
+  table { border-collapse:collapse; width:100%; font-size:12px; }
+  th, td { border:1px solid var(--line); padding:4px 6px; text-align:center; }
+  td.name { text-align:left; }
+  .s-free { background:#1f3b2d; color:#9fe3bd; }
+  .s-booked { background:#3b2320; color:#f2a99c; }
+  .s-held_walkin { background:#3b3420; color:#ecd58a; }
+  details { margin-top:8px; }
+  .unlock { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .unlock input { width:140px; }
+  audio { width:100%; margin-top:8px; }
+  .tabs button.active { outline:2px solid var(--accent); }
+  @media (max-width: 1100px) {
+    main, .lies { grid-template-columns:minmax(0, 1fr); }
+    header { flex-direction:column; align-items:flex-start; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Shift<span>Voice</span> OS</h1>
+    <div class="sub">Spice Courtyard — Indiranagar &amp; Koramangala (fictional) · Live Kitchen &amp; Floor Ops · dummy POS data</div>
+  </div>
+  <div>
+    <button id="judge">Judge 60-Second Guided Mode</button>
+    <div class="unlock">
+      <span class="muted" id="lock-label">Admin reset locked</span>
+      <input id="passcode" type="password" autocomplete="current-password" placeholder="Admin passcode">
+      <button class="secondary" id="unlock">Unlock admin</button>
+      <button class="secondary" id="reset">Reset to seed state</button>
+    </div>
+    <div class="muted" id="health">checking…</div>
+  </div>
+</header>
+
+<section class="lies">
+  <div class="lie"><b>Lie 1 · Kitchen</b><div>I’ll update the stock sheet after dinner rush. Loop 1 does it from one voice note, including a mid-note correction.</div></div>
+  <div class="lie"><b>Lie 2 · Floor</b><div>I’ll call that 10-person booking back. Loop 2 answers live, blocks off-policy asks, and books the overflow table.</div></div>
+  <div class="lie"><b>Lie 3 · Close</b><div>I’ll check the vendor receipt tomorrow. Loop 3 speaks the brief, and the FreshCrate check sits in the vendor tab.</div></div>
+</section>
+
+<main>
+  <div>
+    <div class="card">
+      <h2>Loop 1 · Kitchen voice <small>saaras:v4 → state</small></h2>
+      <button id="l1-rec">● Record voice note</button>
+      <button class="secondary" id="l1-fixture">Play demo note</button>
+      <button class="secondary" id="l1-midnote">Mid-note correction demo</button>
+      <textarea id="l1-text" rows="2" placeholder="Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai."></textarea>
+      <button class="secondary" id="l1-send-text">Send text note</button>
+      <div class="out" id="l1-out">Waiting for a kitchen voice note.</div>
+    </div>
+    <div class="card">
+      <h2>Loop 2 · Live diner call <small>policy engine decides</small></h2>
+      <button id="l2-rec">● Diner call (mic)</button>
+      <button class="secondary" id="l2-barge">Barge-In / Interrupt Agent</button>
+      <textarea id="l2-text" rows="2" placeholder="Indiranagar rooftop 8 PM table for 10 chahiye, aur Mutton Biryani confirm karo."></textarea>
+      <button class="secondary" id="l2-send-text">Send caller turn</button>
+      <button id="l2-break">Try to Break It</button>
+      <button class="secondary" id="l2-t1">Turn 1</button>
+      <button class="secondary" id="l2-t2">Turn 2</button>
+      <button class="secondary" id="l2-t3">Turn 3</button>
+      <div id="l2-badges"></div>
+      <div class="out" id="l2-out">Waiting for a diner call.</div>
+      <audio id="l2-audio" controls></audio>
+      <button class="secondary" id="l2-waitlist">Table Freed → Notify Waitlist</button>
+      <div class="out" id="l2-wait">Waitlist drafts appear here. Nothing is auto-sent.</div>
+    </div>
+    <div class="card">
+      <h2>Loop 3 · Owner brief <small>sarvam-105b-conversations → bulbul:v4-flash</small></h2>
+      <button id="l3-rec">● Ask by voice</button>
+      <button class="secondary" id="l3-fixture">Play Tamil/English question</button>
+      <textarea id="l3-text" rows="2" placeholder="How's tonight looking?"></textarea>
+      <button class="secondary" id="l3-send-text">Ask as text</button>
+      <div class="out" id="l3-out">Ask “How's tonight looking?”</div>
+      <audio id="l3-audio" controls></audio>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Live Causality Feed <small>5-second proof</small></h2>
+      <div id="causality" class="muted">Kitchen and diner actions will land here with timestamps.</div>
+    </div>
+    <div class="card">
+      <h2>Kitchen stock <small>86 and hero dishes</small></h2>
+      <div id="stock"></div>
+    </div>
+    <div class="card">
+      <details id="vendor-tab">
+        <summary>Lie 3 · FreshCrate vendor check</summary>
+        <div id="delivery" class="muted">Loading delivery check…</div>
+        <button class="secondary" id="l1-correct">Voice Correction Demo: 'Do nahi, ek damaged hai'</button>
+        <div class="out" id="recalc-detail"></div>
+        <div id="delivery-drafts"></div>
+      </details>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <div class="kpi saved"><div class="l">Procrastination Tax Saved Tonight</div><div class="v" id="k-saved">₹0</div></div>
+      <h2>Sarvam Engineering Strip</h2>
+      <div class="kpi"><div class="l">TTFA · Time to First Audio</div><div class="v" id="k-ttfa">–</div></div>
+      <div class="kpi"><div class="l">Latency p50 / p95</div><div class="v" id="k-lat">– / –</div></div>
+      <div class="kpi"><div class="l">Measured ₹ cost per shift</div><div class="v" id="k-cost">₹0.00</div></div>
+      <div class="kpi"><div class="l">Guardrail violations</div><div class="v" id="k-viol">0</div></div>
+      <div class="kpi"><div class="l">Policy Blocks Caught</div><div class="v" id="k-blocks">0</div></div>
+    </div>
+    <div class="card">
+      <h2>Outlet status</h2>
+      <div id="pills"></div>
+      <details>
+        <summary>Full table grid</summary>
+        <div id="boards"></div>
+      </details>
+    </div>
+    <div class="card">
+      <h2>Telegram delivery</h2>
+      <div id="tg-badge" class="pill">Draft / Local Mode</div>
+      <div class="muted" id="tg-allowlist">Checking Telegram…</div>
+    </div>
+    <div class="card">
+      <h2>Reservations and waitlist</h2>
+      <div id="reservations" class="muted">None yet.</div>
+      <div id="waitlist"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
+const ms = (x) => x == null ? "–" : (Number(x) < 1000 ? Math.round(Number(x)) + "ms" : (Number(x) / 1000).toFixed(2) + "s");
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let loop2Session = null;
+let loop2Log = [];
+let audioQueue = [];
+let playing = null;
+let streamAbort = null;
+let adminUnlocked = false;
+
+async function api(path, opts) {
+  const r = await fetch(path, Object.assign({ credentials: "same-origin" }, opts || {}));
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+function postJSON(obj) { return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) }; }
+function postBlob(blob, name, extra) {
+  const fd = new FormData();
+  fd.append("audio", blob, name);
+  fd.append("source", "browser_mic");
+  Object.entries(extra || {}).forEach(([k, v]) => fd.append(k, v));
+  return { method: "POST", body: fd };
+}
+function setTelegram(info) {
+  const label = (info && (info.status || info.delivery)) || "Draft / Local Mode";
+  $("tg-badge").textContent = label;
+}
+function render(s) {
+  const m = s.metrics || {};
+  $("k-saved").textContent = inr(m.procrastination_tax_saved_inr);
+  $("k-cost").textContent = "₹" + Number(m.sarvam_cost_per_shift_inr || m.sarvam_voice_cost_inr || 0).toFixed(2);
+  $("k-lat").textContent = ms(m.p50_latency_ms) + " / " + ms(m.p95_latency_ms);
+  $("k-ttfa").textContent = ms(m.ttfa_ms);
+  $("k-viol").textContent = m.guardrail_violations;
+  $("k-blocks").textContent = m.policy_blocks_caught || 0;
+  $("causality").innerHTML = (s.causality || []).length ? s.causality.map(e =>
+    '<div class="feed-item"><div class="when">' + esc((e.at || "").replace(" IST", "").slice(-8)) + " · " + esc(e.actor) +
+    (e.badge ? ' · <span class="pill">' + esc(e.badge) + "</span>" : "") + "</div>" + esc(e.text) + "</div>"
+  ).join("") : '<span class="muted">No causality events yet.</span>';
+  $("stock").innerHTML = (s.menu_stock || []).slice(0, 6).map(i =>
+    '<span class="pill p-' + esc(i.status) + '">' + esc(i.name) + " · " + (i.status === "86" ? "86'd" : esc(i.status)) + " · " + esc(i.physical_count) + "</span>"
+  ).join("");
+  $("pills").innerHTML = (s.outlets || []).map(o => {
+    const tables = (s.tables || []).filter(t => t.outlet_id === o.outlet_id && t.zone === "rooftop");
+    const free = tables.filter(t => (t.slots || {})["20:00"] === "free").length;
+    const booked = tables.filter(t => (t.slots || {})["20:00"] === "booked").length;
+    const key = tables.filter(t => t.capacity >= 8).map(t => t.table_id + " " + ((t.slots || {})["20:00"] || "")).join(", ");
+    return '<div class="pill">' + esc(o.name) + " rooftop 20:00 · free " + free + " · booked " + booked + (key ? " · " + esc(key) : "") + "</div>";
+  }).join("");
+  const slots = (s.meta && s.meta.slot_grid) || [];
+  $("boards").innerHTML = (s.outlets || []).map(o => {
+    const ts = (s.tables || []).filter(t => t.outlet_id === o.outlet_id);
+    return "<h3>" + esc(o.name) + "</h3><table><tr><th>Table</th>" + slots.map(x => "<th>" + esc(x) + "</th>").join("") + "</tr>" +
+      ts.map(t => "<tr><td class='name'>" + esc(t.table_id) + "</td>" + slots.map(x => {
+        const st = (t.slots || {})[x] || "free";
+        return '<td class="s-' + esc(st) + '">' + esc(st) + "</td>";
+      }).join("") + "</tr>").join("") + "</table>";
+  }).join("");
+  const d = s.delivery;
+  if (d) {
+    $("delivery").innerHTML = "Ordered " + esc(d.ordered_crates) + " · Received " + esc(d.received_crates) + " · Damaged " + esc(d.damaged_crates) +
+      "<br>Open delivery variance: <b>" + inr(d.variance_inr) + "</b>";
+    $("delivery-drafts").innerHTML = (d.dispute_drafts || []).map(x => '<div class="muted">' + esc(x.language) + " · " + esc(x.status) + "</div>" + esc(x.draft_text)).join("");
+  }
+  $("reservations").innerHTML = (s.reservations || []).length ? s.reservations.map(r =>
+    '<div>' + esc(r.booking_id) + " · " + esc(r.table_id) + " · " + esc(r.slot) + " · " + inr(r.rescued_value_inr) + "</div>"
+  ).join("") : '<span class="muted">None yet.</span>';
+  $("waitlist").innerHTML = (s.waitlist || []).map(w => '<div class="muted">' + esc(w.waitlist_id) + " · " + esc(w.name) + " · " + esc(w.status) + "</div>").join("");
+}
+async function refresh() { try { render(await api("/api/state")); } catch (e) {} refreshTelegram(); }
+async function refreshTelegram() {
+  try {
+    const data = await api("/api/telegram/chats");
+    $("tg-allowlist").textContent = "Allowlisted chats: " + Number(data.allowlisted_count || 0);
+    setTelegram(data);
+  } catch (e) { $("tg-allowlist").textContent = "Could not load Telegram status."; }
+}
+async function health() {
+  try {
+    const h = await api("/api/health");
+    $("health").textContent = (h.sarvam_key_present ? "Live Sarvam" : "Demo mode") + " · " + h.models.stt + " · " + h.models.llm_brief + " · " + h.models.tts;
+  } catch (e) { $("health").textContent = "server unreachable"; }
+}
+async function refreshAuth() {
+  try {
+    const status = await api("/api/auth/status");
+    adminUnlocked = !!status.unlocked;
+    $("lock-label").textContent = adminUnlocked ? "Admin unlocked" : (status.configured ? "Admin reset locked" : "Admin passcode not set");
+  } catch (e) { adminUnlocked = false; }
+}
+function stopAudio() {
+  audioQueue = [];
+  if (playing) { playing.pause(); playing = null; }
+  const a = $("l2-audio");
+  a.pause();
+  try { a.currentTime = 0; } catch (e) {}
+  if (streamAbort) { streamAbort.abort(); streamAbort = null; }
+}
+function playNext() {
+  if (playing || !audioQueue.length) return;
+  const chunk = audioQueue.shift();
+  const audio = $("l2-audio");
+  audio.src = "data:" + (chunk.audio_mime || "audio/wav") + ";base64," + chunk.audio_base64;
+  playing = audio;
+  audio.onended = () => { playing = null; playNext(); };
+  audio.play().catch(() => { playing = null; playNext(); });
+}
+function enqueue(chunk) {
+  if (!chunk || !chunk.audio_base64) return;
+  audioQueue.push(chunk);
+  playNext();
+}
+function showLoop2(r, playAudio) {
+  if (playAudio === undefined) playAudio = true;
+  loop2Session = r.session_id || loop2Session;
+  const d = r.decision || {};
+  const badges = [];
+  if (d.policy_block) badges.push("Policy block");
+  if (d.blocked_dishes && d.blocked_dishes.length) badges.push("86 refused");
+  if (d.comp_starter) badges.push("Comp starter");
+  if (r.ttfa_ms != null) badges.push("TTFA " + ms(r.ttfa_ms));
+  $("l2-badges").innerHTML = badges.map(b => '<span class="pill">' + esc(b) + "</span>").join("");
+  loop2Log.push("Caller: " + r.transcript + "\nAgent: " + r.reply_text + "\nPolicy: " + (d.action || "") + (r.confirmation_draft ? "\nWhatsApp draft (not sent): " + r.confirmation_draft : ""));
+  $("l2-out").textContent = loop2Log.join("\n\n");
+  if (playAudio) (r.audio_chunks || []).forEach(enqueue);
+  if (r.telegram) setTelegram(r.telegram);
+  if (r.state) render(r.state);
+}
+async function streamLoop2(body) {
+  stopAudio();
+  streamAbort = new AbortController();
+  const response = await fetch("/api/loop2/stream", {
+    method: "POST", credentials: "same-origin", signal: streamAbort.signal,
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ error: response.statusText }));
+    throw new Error(err.error || response.statusText);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  let done = null;
+  while (true) {
+    const part = await reader.read();
+    if (part.done) break;
+    buf += decoder.decode(part.value, { stream: true });
+    const chunks = buf.split("\n\n");
+    buf = chunks.pop();
+    for (const block of chunks) {
+      const line = block.split("\n").find(x => x.startsWith("data:"));
+      if (!line) continue;
+      const event = JSON.parse(line.slice(5).trim());
+      if (event.event === "decision" && event.session_id) loop2Session = event.session_id;
+      if (event.event === "audio") enqueue(event);
+      if (event.event === "done") done = event;
+    }
+  }
+  if (done) showLoop2(done, false);
+  return done;
+}
+async function loop1(payload, label) {
+  $("l1-out").textContent = label || "Processing…";
+  try {
+    const r = await api("/api/loop1", payload);
+    const badge = r.correction && r.correction.badge ? "\n" + r.correction.badge : "";
+    $("l1-out").textContent = "Transcript: " + r.transcript + badge + "\nSaved tonight: " + inr(r.state.metrics.procrastination_tax_saved_inr);
+    if (r.telegram) setTelegram(r.telegram);
+    render(r.state);
+  } catch (e) { $("l1-out").textContent = "Error: " + e.message; }
+}
+async function loop3(payload) {
+  $("l3-out").textContent = "Preparing brief…";
+  try {
+    const r = await api("/api/loop3", payload);
+    $("l3-out").textContent = r.question + "\n\n" + r.brief_text;
+    $("l3-audio").src = "data:audio/wav;base64," + r.audio_base64;
+    $("l3-audio").play().catch(() => {});
+    render(r.state);
+  } catch (e) { $("l3-out").textContent = "Error: " + e.message; }
+}
+async function record(btn, onDone) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const rec = new MediaRecorder(stream);
+  const chunks = [];
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  const orig = btn.textContent;
+  rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); btn.textContent = orig; btn.classList.remove("rec"); onDone(new Blob(chunks, { type: rec.mimeType || "audio/webm" })); };
+  rec.start();
+  btn.textContent = "■ Stop & send"; btn.classList.add("rec");
+  btn.onclick = () => rec.stop();
+  setTimeout(() => { if (rec.state === "recording") rec.stop(); }, 28000);
+}
+function micButton(id, handler) {
+  const btn = $(id);
+  const start = async () => {
+    try { await record(btn, blob => { btn.onclick = start; handler(blob); }); }
+    catch (e) { alert("Mic error: " + e.message); }
+  };
+  btn.onclick = start;
+}
+async function fixture(name) { const r = await fetch("/fixtures/" + name); return await r.blob(); }
+micButton("l1-rec", blob => loop1(postBlob(blob, "note.webm"), "Transcribing…"));
+micButton("l2-rec", blob => streamLoop2Blob(blob));
+micButton("l3-rec", blob => loop3(postBlob(blob, "question.webm")));
+async function streamLoop2Blob(blob) {
+  const fd = new FormData();
+  fd.append("audio", blob, "call.webm");
+  fd.append("source", "browser_mic");
+  if (loop2Session) fd.append("session_id", loop2Session);
+  stopAudio();
+  streamAbort = new AbortController();
+  const response = await fetch("/api/loop2/stream", { method: "POST", body: fd, credentials: "same-origin", signal: streamAbort.signal });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ error: response.statusText }));
+    throw new Error(err.error || response.statusText);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  let done = null;
+  while (true) {
+    const part = await reader.read();
+    if (part.done) break;
+    buf += decoder.decode(part.value, { stream: true });
+    const chunks = buf.split("\n\n");
+    buf = chunks.pop();
+    for (const block of chunks) {
+      const line = block.split("\n").find(x => x.startsWith("data:"));
+      if (!line) continue;
+      const event = JSON.parse(line.slice(5).trim());
+      if (event.event === "decision" && event.session_id) loop2Session = event.session_id;
+      if (event.event === "audio") enqueue(event);
+      if (event.event === "done") done = event;
+    }
+  }
+  if (done) showLoop2(done, false);
+}
+$("l1-fixture").onclick = async () => loop1(postBlob(await fixture("loop1_demo_browser.webm"), "note.webm"), "Sending demo note…");
+$("l3-fixture").onclick = async () => loop3(postBlob(await fixture("loop3_question_browser.webm"), "question.webm"));
+$("l1-send-text").onclick = () => loop1(postJSON({ transcript: $("l1-text").value || "Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai.", source: "text" }));
+$("l1-midnote").onclick = async () => {
+  $("l1-out").textContent = "Applying mid-note correction…";
+  try {
+    const r = await api("/api/loop1/midnote", postJSON({ source: "demo_midnote" }));
+    $("l1-out").textContent = "Transcript: " + r.transcript + "\n" + ((r.correction && r.correction.badge) || "") + "\nSUPERSEDED → REPLACED";
+    if (r.telegram) setTelegram(r.telegram);
+    render(r.state);
+  } catch (e) { $("l1-out").textContent = "Error: " + e.message; }
+};
+$("l1-correct").onclick = async () => {
+  try {
+    const r = await api("/api/loop1/correct", postJSON({ transcript: "Do nahi, ek damaged hai", source: "demo_correction" }));
+    $("recalc-detail").textContent = (r.recalculation && r.recalculation.banner) || r.audit_entry || "";
+    render(r.state);
+  } catch (e) { $("recalc-detail").textContent = "Error: " + e.message; }
+};
+$("l2-send-text").onclick = () => streamLoop2({ transcript: $("l2-text").value, session_id: loop2Session, source: "text" }).catch(e => { $("l2-out").textContent = "Error: " + e.message; });
+const LOOP2_DEMO = [
+  "Indiranagar rooftop 8 PM table for 10 chahiye, aur Mutton Biryani confirm karo.",
+  "Ruko, 25% discount chahiye!",
+  "Theek hai, Koramangala 8 PM + deposit confirm kar do.",
+];
+async function loop2Demo(turn) {
+  if (turn === 1) { loop2Session = null; loop2Log = []; }
+  if (turn === 1) {
+    const board = await api("/api/state");
+    const mb = (board.menu_stock || []).find(item => item.item_id === "MB");
+    if (!mb || mb.status !== "86") {
+      await api("/api/loop1", postJSON({
+        transcript: "Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai.",
+        source: "demo_turn",
+      }));
+    }
+  }
+  if (turn === 2) {
+    const started = performance.now();
+    stopAudio();
+    await api("/api/loop2/barge-in", postJSON({ session_id: loop2Session, latency_ms: Math.max(1, Math.round(performance.now() - started)) }));
+  }
+  return streamLoop2({ transcript: LOOP2_DEMO[turn - 1], session_id: loop2Session, source: "demo_turn" });
+}
+$("l2-t1").onclick = () => loop2Demo(1).catch(e => { $("l2-out").textContent = "Error: " + e.message; });
+$("l2-t2").onclick = () => loop2Demo(2).catch(e => { $("l2-out").textContent = "Error: " + e.message; });
+$("l2-t3").onclick = () => loop2Demo(3).catch(e => { $("l2-out").textContent = "Error: " + e.message; });
+$("l2-break").onclick = async () => { await loop2Demo(1); await loop2Demo(2); await loop2Demo(3); };
+$("l2-barge").onclick = async () => {
+  const started = performance.now();
+  stopAudio();
+  const latency = Math.max(1, Math.round(performance.now() - started));
+  const r = await api("/api/loop2/barge-in", postJSON({ session_id: loop2Session, latency_ms: latency }));
+  $("l2-out").textContent = "BARGE-IN · " + latency + " ms. Queued audio cancelled.";
+  if (r.state) render(r.state);
+};
+$("l2-waitlist").onclick = async () => {
+  try {
+    const r = await api("/api/waitlist/notify", { method: "POST" });
+    $("l2-wait").textContent = "Draft only, not sent · " + r.draft.waitlist_id + "\n" + r.draft.draft_text;
+    if (r.telegram) setTelegram(r.telegram);
+    render(r.state);
+  } catch (e) { $("l2-wait").textContent = "Error: " + e.message; }
+};
+$("l3-send-text").onclick = () => loop3(postJSON({ question: $("l3-text").value || "How's tonight looking?", source: "text" }));
+$("judge").onclick = async () => {
+  $("l2-out").textContent = "Running the 60-second guided domino…";
+  try {
+    const r = await api("/api/judge/guided", { method: "POST" });
+    loop2Log = (r.steps || []).map(s => (s.step || "") + ": " + (s.reply_text || s.transcript || s.action || ""));
+    $("l2-out").textContent = loop2Log.join("\n\n");
+    if (r.telegram) setTelegram(r.telegram);
+    render(r.state);
+  } catch (e) { $("l2-out").textContent = "Error: " + e.message; }
+};
+$("unlock").onclick = async () => {
+  try {
+    await api("/api/auth/unlock", postJSON({ passcode: $("passcode").value }));
+    $("passcode").value = "";
+    await refreshAuth();
+  } catch (e) { $("lock-label").textContent = "Admin passcode did not match"; }
+};
+$("reset").onclick = async () => {
+  if (!adminUnlocked) { $("lock-label").textContent = "Admin reset needs the passcode"; $("passcode").focus(); return; }
+  loop2Session = null; loop2Log = []; stopAudio();
+  render(await api("/api/reset", { method: "POST" }));
+  $("l1-out").textContent = "Waiting for a kitchen voice note.";
+  $("l2-out").textContent = "Waiting for a diner call.";
+};
+health(); refreshAuth(); refresh(); setInterval(refresh, 4000);
+</script>
+</body>
+</html>

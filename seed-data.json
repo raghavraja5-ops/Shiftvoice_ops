@@ -716,16 +716,6 @@
       "supplies_items": [
         "MC"
       ]
-    },
-    {
-      "supplier_id": "SUP-FRESHCRATE",
-      "name": "FreshCrate Produce (fictional)",
-      "category": "morning produce crates",
-      "contact_person": "Meena",
-      "phone_fictional": "+91 90000 00105",
-      "preferred_language": "ta-IN",
-      "channel": "whatsapp",
-      "supplies_items": []
     }
   ],
   "restock_drafts_expected_after_loop1": [
@@ -756,22 +746,5 @@
     ]
   },
   "reservations": [],
-  "call_telemetry": [],
-  "freshcrate_morning_check": {
-    "check_id": "FC-IND-AM",
-    "outlet_id": "indiranagar",
-    "supplier_id": "SUP-FRESHCRATE",
-    "supplier_name": "FreshCrate Produce (fictional)",
-    "contact_person": "Meena",
-    "channel": "whatsapp",
-    "ordered": 30,
-    "received": 20,
-    "damaged": 2,
-    "missing": 10,
-    "missing_crate_inr": 560,
-    "damaged_crate_inr": 500,
-    "variance_inr": 6600,
-    "status": "open_dispute",
-    "note": "Kitchen morning receiving check. 10 crates short at ₹560 plus damaged crates at ₹500."
-  }
+  "call_telemetry": []
 }
