@@ -70,3 +70,29 @@ In production run one gunicorn worker with threads, because live calls are held 
 - Calls ring inside the web app, so it has to be open. Ringing a phone number needs a telephony provider.
 - The sample restaurant's past month is made-up data.
 - No restaurant has used it yet, and it hasn't been tested with kitchen noise.
+
+## The shift loop, case by case
+
+A search starts in one of three ways: someone says they can't come, the evening check finds out, or someone doesn't turn up. ShiftVoice makes the calls.
+
+| What happens | What the code does |
+|---|---|
+| Said yes to the terms | Roster, pay record and phone messages change together, or not at all |
+| Said no, about money | Next person; asked again if the manager raises the offer |
+| Said no, any other reason | Next person; never called again about that shift |
+| Didn't answer | Next person, then one more try after 2 minutes; they can also ring back from the app |
+| "Call me later" | Rung again at that time, others are asked meanwhile |
+| Phone busy with another call | Skipped and returned to |
+| Agreed to another shift that day | Dropped from the list; checked again at the moment of saving |
+| Nobody agrees | Manager: offer more, pick someone, run short. After 10 minutes the owner is told |
+| Manager picks someone | That person is phoned and can refuse, unless the manager marks that they've agreed |
+| Absent person can come after all | Gets the shift back if nobody has taken it, and the calls stop |
+| Coverer drops out | Extra pay or day off is taken back, and the search starts again |
+| Evening check, no clear answer | Second call after 10 minutes, then a card for the manager |
+| Not checked in | Phoned 5 minutes after the start; replaced at 20, or 60 if they said they're on the way |
+| Night | With quiet hours on, calls wait for 7 am unless the shift starts before 11 am |
+| Under 2 hours of the shift left | Nobody new is called; the manager decides |
+| Shift time or station changed | The old yes no longer counts; they're told and asked again |
+| Person removed from the team | Their coming shifts open up |
+
+Phone notifications use Web Push (`bot/push.py`, `web/public/sw.js`). They leave only after the change is committed. The key pair is made on first use in `push.pem`, next to the database.

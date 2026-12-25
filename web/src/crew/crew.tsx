@@ -7,6 +7,7 @@ import { useCrew } from '@/lib/session'
 import type { Shift } from '@/lib/types'
 import { stationName, WORDS } from '@/lib/words'
 import { AccountMenu, Bars, Offline } from '@/lead/shell'
+import { Alerts } from '@/ui/alerts'
 import { Badge, Button, Confirm, Mark, notify, Panel, Problem, Rupees, Section, Sheet } from '@/ui/base'
 
 export function CrewPage({ leave }: { leave: () => void }) {
@@ -19,11 +20,15 @@ export function CrewPage({ leave }: { leave: () => void }) {
   const name = (x: Shift) => stationName(lang, x.station, x.name)
   const day = (x: string) => x === d.today ? w.today : x === d.tomorrow ? w.tomorrow : dayText(x, { weekday: 'long', day: 'numeric', month: 'short' }, lang)
   const week = Array.from({ length: 7 }, (_, i) => addDays(d.today, i + 1))
+  const gone = d.shifts.filter(x => x.state === 'absent' && x.back !== undefined && x.day <= d.tomorrow && !on.some(y => y.day === x.day))
   const waiting = h.entries.some(e => e.kind === 'advance' && e.state === 'pending')
   return (
     <div lang={lang.slice(0, 2)} className="mx-auto min-h-dvh max-w-lg">
       <header className="pt-safe sticky top-0 z-20 bg-canvas"><div className="flex h-16 items-center justify-between px-4"><span className="flex items-center gap-3 font-medium"><Mark className="size-9" />{d.me.name}</span><AccountMenu leave={leave} label={w.lang} out={w.switch} /></div><Offline /></header>
       <main className="grid grid-cols-[minmax(0,1fr)] gap-8 px-4 pt-2 pb-[calc(8rem+env(safe-area-inset-bottom))]">
+        <Alerts lang={lang} />
+        {d.missed.map(m => <Panel key={m.id}><div className="grid gap-5 p-6"><div><p className="text-ink-2">{w.missed}</p><h2 className="mt-1 text-2xl">{name(m.shift)}</h2><p className="mt-1">{day(m.shift.day)}, {hours(m.shift)}</p></div><Button look="primary" size="lg" busy={a.busy === m.id} onClick={() => a.run(m.id, () => s.act('call_back', { id: m.id }))}>{w.callBack}</Button></div></Panel>)}
+        {gone.map(x => <Panel key={x.id}><div className="grid gap-5 p-6"><div><p className="text-ink-2">{day(x.day)}, {name(x)}</p><h2 className="mt-1 text-xl">{x.back ? w.cantSaid : w.taken}</h2></div>{x.back && <Button look="outline" size="lg" busy={a.busy === x.id} onClick={() => a.run(x.id, () => s.act('come_back', { id: x.id }))}>{w.canNow}</Button>}</div></Panel>)}
         {cards.length ? cards.map((x, i) => <Panel key={x.id} className="relative">{!i && <div aria-hidden className="glow absolute -top-1/3 right-0 h-full w-full" />}
           <div className="relative grid gap-6 p-6"><div className="flex items-start justify-between gap-3"><div><p className="text-ink-2">{day(x.day)}</p><h1 className="mt-1 text-3xl">{name(x)}</h1><p className="mt-1 text-lg">{hours(x)}</p></div>
             {x.state === 'in' ? <Badge tone="good"><CheckIcon weight="bold" className="size-4" />{w.working}</Badge> : x.state === 'confirmed' && x.day !== d.today && <Badge tone="good"><CheckIcon weight="bold" className="size-4" />{w.said}</Badge>}</div>

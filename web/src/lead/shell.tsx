@@ -63,7 +63,7 @@ export const Bars = ({ className }: { className?: string }) => <svg viewBox="0 0
 export function Shell({ children, leave }: { children: ReactNode; leave: () => void }) {
   const { d } = useLead()
   const [at] = useLocation(), talk = useTalk()
-  const todo = d.covers.filter(c => c.state === 'manager').length + d.advances.length + d.notes.length
+  const todo = d.covers.filter(c => c.state === 'manager').length + d.unreached.length + d.advances.length + d.notes.length
   const dot = (to: string) => to === '/' && todo > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-ink px-1.5 text-xs font-medium text-canvas tabular-nums"><span className="sr-only">Waiting: </span>{todo}</span>
   const phone = NAV.filter(t => PHONE.includes(t.to))
   const Tab = ({ t }: { t: typeof NAV[number] }) => { const on = at === t.to; return (

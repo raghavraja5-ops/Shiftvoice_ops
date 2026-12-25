@@ -7,7 +7,7 @@ import type { Call } from '@/lib/types'
 import { Avatar, Badge, Empty, Loading, PageTitle, Panel, Problem, Sheet, type Tone } from '@/ui/base'
 import { Transcript } from './cover'
 
-const result = (c: Call): [string, Tone] => c.state === 'ringing' ? ['Ringing', 'wait'] : c.state === 'live' ? ['On the call', 'wait'] : c.state === 'missed' ? ['No answer', 'quiet'] : c.outcome === 'yes' ? [c.kind === 'check' ? 'Coming' : 'Said yes', 'good'] : c.outcome === 'no' ? [c.kind === 'check' ? 'Can’t come' : 'Said no', c.kind === 'check' ? 'ink' : 'quiet'] : c.state === 'declined' ? ['Declined', 'quiet'] : ['No decision', 'quiet']
+const result = (c: Call): [string, Tone] => c.state === 'ringing' ? ['Ringing', 'wait'] : c.state === 'live' ? ['On the call', 'wait'] : c.state === 'missed' ? ['No answer', 'quiet'] : c.outcome === 'later' ? ['Call later', 'wait'] : c.outcome === 'stopped' ? ['Not needed', 'quiet'] : c.outcome === 'yes' ? [c.kind !== 'cover' ? 'Coming' : 'Said yes', 'good'] : c.outcome === 'no' ? [c.kind !== 'cover' ? 'Can’t come' : 'Said no', c.kind !== 'cover' ? 'ink' : 'quiet'] : c.state === 'declined' ? ['Declined', 'quiet'] : ['No decision', 'quiet']
 
 export function CallsPage() {
   const { d } = useLead(), [open, setOpen] = useState<string | null>(null)
@@ -16,7 +16,7 @@ export function CallsPage() {
     <PageTitle title="Calls" />
     <Panel>{d.calls.length ? d.calls.map(c => { const [t, tone] = result(c); return (
       <button key={c.id} type="button" onClick={() => setOpen(c.id)} className="press-row flex min-h-17 w-full items-center gap-3.5 border-t border-line px-5 py-3 text-left first:border-0 lg:px-6"><Avatar name={who(c.person)} />
-        <div className="min-w-0 flex-1"><p className="font-medium">{who(c.person)}</p><p className="truncate text-sm text-ink-2">{c.kind === 'cover' ? 'Asked to cover ' : 'Checked for '}{c.title?.toLowerCase()} · {stamp(c.at)}{c.seconds ? ` · ${mmss(c.seconds)}` : ''}</p></div><Badge tone={tone}>{t}</Badge><CaretRightIcon weight="bold" className="size-4 text-ink-2 max-sm:hidden" /></button>) }) : <Empty title="No calls yet">Calls appear here when someone can’t come or tomorrow is being checked.</Empty>}</Panel>
+        <div className="min-w-0 flex-1"><p className="font-medium">{who(c.person)}</p><p className="truncate text-sm text-ink-2">{c.kind === 'cover' ? 'Asked to cover ' : c.kind === 'late' ? 'Late for ' : 'Checked for '}{c.title?.toLowerCase()} · {stamp(c.at)}{c.seconds ? ` · ${mmss(c.seconds)}` : ''}</p></div><Badge tone={tone}>{t}</Badge><CaretRightIcon weight="bold" className="size-4 text-ink-2 max-sm:hidden" /></button>) }) : <Empty title="No calls yet">Calls appear here when someone can’t come or tomorrow is being checked.</Empty>}</Panel>
     <CallSheet id={open} onClose={() => setOpen(null)} />
   </>
 }

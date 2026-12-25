@@ -17,7 +17,7 @@ class Dry(Exception):
     pass
 
 
-SAYS = {"waiting": "not called yet", "ringing": "phone is ringing", "talking": "on the call now", "no": "said no", "no_answer": "didn't answer", "skipped": "can't be asked", "yes": "said yes"}
+SAYS = {"waiting": "not called yet", "ringing": "phone is ringing", "talking": "on the call now", "no": "said no", "no_answer": "didn't answer", "later": "asked to be called back", "skipped": "can't be asked", "yes": "said yes"}
 
 
 def rs(n):
@@ -59,6 +59,9 @@ YES = set("yes yeah yep yup ya ok okay sure fine done confirm confirmed haan han
           "हाँ हां हा जी ठीक है ओके पक्का चलेगा बिल्कुल सही கண்டிப்பா ஆமா ஆமாம் சரி ஓகே வரேன் வர்றேன் ಹೌದು ಸರಿ ಓಕೆ ಆಯ್ತು ಬರ್ತೀನಿ that's it please go ahead do".split())
 
 
+NEWS = {"new": " The manager has just added this shift for them, so tell them it's new.", "changed": " The manager has just changed this shift, so tell them it's different from before."}
+
+
 class Agent:
     def __init__(self, person, call):
         self.p, self.call, self.lang = person, call, person["lang"]
@@ -80,7 +83,11 @@ class Agent:
         p, ws = self.p, self.p["ws"]
         mine = engine.shifts(ws, iso(), iso(8), who=p["id"])
         on = {s["day"]: s for s in mine if s["state"] in engine.WORKING}
-        out = ["Their next days: " + "; ".join((f"{day_name(d)} ({DAYS[date(d).weekday()]})" if i < 2 else day_name(d)) + ": " + (f"{station(on[d])} {when(on[d])}" + (" (they've said they're coming)" if on[d]["state"] == "confirmed" else "") if d in on else "off") for i, d in enumerate(iso(i) for i in range(8))) + "."]
+        gone_days = {s["day"] for s in mine if s["state"] == "absent"}
+        out = ["Their next days: " + "; ".join((f"{day_name(d)} ({DAYS[date(d).weekday()]})" if i < 2 else day_name(d)) + ": " + (f"{station(on[d])} {when(on[d])}" + (" (they've said they're coming)" if on[d]["state"] == "confirmed" else "") if d in on else "they've said they can't come" if d in gone_days else "off") for i, d in enumerate(iso(i) for i in range(8))) + "."]
+        for s in mine:
+            if s["state"] == "absent" and s["day"] not in on:
+                out.append(f"They said they can't come for {station(s)} {day_name(s['day'])}. " + ("Nobody has taken it yet, so if they can come after all, use can_come_after_all." if engine.can_return(s) else "Someone else is covering it now, so it can't be taken back. Only the manager can change that."))
         h = engine.hisaab(ws, [p])[p["id"]]
         gone, r = sum(s["state"] == "absent" for s in engine.shifts(ws, iso()[:8] + "01", iso()[:8] + "31", who=p["id"])), engine.rules(ws)
         out.append(f"Their hisaab this month, up to today: regular pay {rs(h['base'])}, plus extra shifts {rs(h['extra'])}, minus advances taken {rs(h['advance'])}, so {rs(h['total'])} is due right now. They worked {h['worked']} shifts.")
@@ -108,6 +115,9 @@ class Agent:
             out.append(f"{self.p['name']} HAS this shift now. It's saved.")
         elif s["person"] or c["state"] != "calling":
             out.append("This shift has just been taken care of. Nobody is needed any more. Say so and thank them.")
+        elif c["pick"] == self.p["id"]:
+            by = db().one("select name from people where id=?", c["by"])
+            out.append(f"{by['name'] if by else 'The manager'} asked for {self.p['name']} for this shift, and it's still their choice. You can offer {rs(c['cap'])} extra, no more. If they want something else, pass it to the manager with ask_manager.")
         else:
             o = engine.offers(c, self.p)
             ways = []
@@ -138,6 +148,8 @@ class Agent:
                 s = engine.shift(ws, c["shift"])
                 asked = "; ".join(f"{x['name']}: {SAYS.get(x['state'], x['state'])}" + (f" ({x.get('said') or x.get('why')})" if x.get("said") or x.get("why") else "") for x in js(c["people"], []))
                 out.append(f"{'Calling people now' if c['state'] == 'calling' else 'NEEDS A DECISION, nobody agreed'}: {station(s)} {day_name(s['day'])} at {OUTLETS[o]}, limit {rs(c['cap'])}. {asked or 'Nobody else knows this station'}.")
+            for s in engine.unreached(ws, [o]):
+                out.append(f"NOT SURE: {nm(s['person'])} was called twice about {station(s)} {day_name(s['day'])} and hasn't said if they're coming. The manager can have them called again (check_team), mark them absent so someone else is found, or phone them personally.")
             for x in db().rows("select * from ledger where ws=? and outlet=? and state='pending'", ws, o):
                 out.append(f"{nm(x['person'])} is waiting for an answer on a {rs(x['amount'])} advance.")
             for x in db().rows("select * from notes where ws=? and outlet=? and replied_at is null", ws, o):
@@ -151,6 +163,7 @@ class Agent:
             out.append(f"{OUTLETS[o]} in the last 30 days: {m['covered']} missing shifts covered, {m['empty'] or 'none'} left empty, {rs(m['extra'])} extra pay, {m['days']} days off given.")
         r = engine.rules(ws)
         out.append(("Limits. This person owns the restaurant, so change any of these with a tool as soon as they ask" if self.p["role"] == "owner" else "Limits set by the owner") + f": up to {rs(r['max_extra'])} extra per shift, {r['min_rest']} hours of rest, the weekdays nobody can take off in exchange are only {' and '.join(DAYS[i] for i in r['no_off']) or 'none'}, at most {r['max_covers']} extra shifts a person in 30 days.")
+        out.append(f"For one shift nobody agreed to, a manager or the owner can go above that limit once, up to {rs(2 * r['max_extra'])}: raise_offer calls everyone again, put_on_shift calls just one person with the amount in rupees.")
         return out
 
     # ---------- how it talks ----------
@@ -158,10 +171,13 @@ class Agent:
     def system(self):
         kind, p = self.call["kind"], self.p
         if kind == "cover":
-            job = f"You phoned {p['name']} to ask if they can take a shift. Bring up money or a day off when they hesitate or ask what they get, one thing at a time. If they want more and don't say how much, ask what they have in mind. If they name an amount or a day, use check_deal. Never call an amount the most you can give unless a tool said so. A no is fine: accept it warmly the first time they are clear, use decline_shift, and never push or make them feel bad."
+            job = f"You phoned {p['name']} to ask if they can take a shift. Bring up money or a day off when they hesitate or ask what they get, one thing at a time. If they want more and don't say how much, ask what they have in mind. If they name an amount or a day, use check_deal. Never call an amount the most you can give unless a tool said so. If they're busy or want time to think, offer to call back and use call_later. A no is fine: accept it warmly the first time they are clear, use decline_shift, and never push or make them feel bad."
         elif kind == "check":
             s = engine.shift(p["ws"], self.call["shift"])
-            job = f"You phoned {p['name']} to check they're coming for {station(s)}, {day_name(s['day'])}, {when(s)}. If yes, use confirm_coming. If they can't, use cannot_come. Wish them well if they're unwell."
+            job = f"You phoned {p['name']} to check they're coming for {station(s)}, {day_name(s['day'])}, {when(s)}.{NEWS.get(s['note'] or '', '')} If yes, use confirm_coming. If they can't, use cannot_come. Wish them well if they're unwell."
+        elif kind == "late":
+            s = engine.shift(p["ws"], self.call["shift"])
+            job = f"{p['name']}'s {station(s)} shift started at {engine.hour(s['start'])} and they haven't checked in. You phoned to ask if they're on their way, kindly and without blame. Already at work: use arrived. On the way: use confirm_coming. Can't come: use cannot_come."
         elif p["role"] == "staff":
             job = f"{p['name']} opened a call to you. They may want to know their shifts or their hisaab, say they can't come, ask for an advance, or leave a message for the manager. Help with that."
         else:
@@ -203,10 +219,12 @@ class Agent:
         k = self.call["kind"]
         if k == "cover":
             return "They've just picked up. Say hello by name, say you're the restaurant's AI assistant, and ask if they can take the shift. Two short sentences. Don't mention money yet."
+        if k == "late":
+            return "They've just picked up. Say hello by name, say you're the restaurant's AI assistant, and ask if they're on their way. Two short sentences."
         if k == "check":
             return "They've just picked up. Say hello by name, say you're the restaurant's AI assistant, and ask if they're coming for that shift. Two short sentences."
         if self.p["role"] == "staff":
-            return "They've just opened the call. Greet them warmly by name and ask how you can help, like someone who knows them. One sentence."
+            return "They've just opened the call. Greet them warmly by name and ask how you can help, like someone who knows them. Don't ask how they are. One sentence."
         return "They've just opened the call. If something needs them now, tell them that one thing. If not, say in one sentence how tomorrow looks. Don't list anything else."
 
     # ---------- memory of the conversation ----------
@@ -259,14 +277,45 @@ class Agent:
         if len(w) <= 3 and any(x in PICKUP for x in w):
             return "UNCLEAR"
         return self.label(f"Assistant: {self.lately('assistant')}\nStaff: {self.lately('user')}\n\nWhat does the staff member's reply mean about work {day_name(day)}?\n"
-                          "COMING = they clearly say they will come to work\nNOT_COMING = they clearly say they will not or cannot come\n"
+                          "COMING = they clearly say they will come to work, are on the way, or are already there\nNOT_COMING = they clearly say they will not or cannot come\n"
                           "UNCLEAR = anything else: answering the phone ('yes, speak', 'हाँ बोलो', 'சொல்லுங்க', 'ಹೇಳಿ'), a maybe, a question, or only saying they are unwell ('my health is not good') without saying they won't come")
 
     def left(self):
-        """The call ended with something unsaved that the manager should know."""
+        """The call is over. What they clearly said counts, even if the model forgot to use its tool for it."""
+        k = self.call["kind"]
+        if self.turn and k != "talk" and not db().one("select outcome from calls where id=?", self.call["id"])["outcome"]:
+            try:
+                self.outcome(k)
+            except (Refuse, access.Denied):
+                pass  # it was settled some other way in the meantime
         for v in self.staged.values():
             if v["say"].startswith("they can't come"):
                 engine.note(self.p, f"May not be coming: the call ended before {self.p['name']} said yes to \"{v['say']}\".")
+
+    def script(self):
+        return "\n".join(("Assistant: " if m["role"] == "assistant" else "Staff: ") + m["content"] for m in self.msgs[-14:] if m["role"] in ("user", "assistant") and m.get("content") and not m["content"].startswith("["))
+
+    def ending(self):
+        """How a cover call went. A no that's about money can be asked again with a better offer; any other no is final."""
+        return self.label(f"{self.script()}\n\nThis call asked them to take an extra shift. How did it end?\nMONEY = they refused after asking for more pay, or because the pay was too low\nNO = they clearly refused for any other reason, or gave none\nLATER = they asked to be called back or want to think\nUNCLEAR = anything else")
+
+    def outcome(self, k):
+        if k == "cover":
+            got = self.ending()
+            if got in ("NO", "MONEY"):
+                engine.decline(self.call, self.p, "Said no on the call", got == "NO")
+            elif got == "LATER":
+                engine.later(self.call, self.p, 10)
+            return
+        s = engine.shift(self.p["ws"], self.call["shift"])
+        got = self.label(f"{self.script()}\n\nThis call asked if they're coming to work {day_name(s['day'])}. What did they say in the end?\nCOMING = they clearly said they will come\nNOT_COMING = they clearly said they will not or cannot come\nUNCLEAR = anything else, including a maybe")
+        if got == "COMING":
+            engine.confirm_shift(self.p, s["id"])
+        elif got == "NOT_COMING":
+            engine.cannot_come(self.p, s["id"], "Said so on the call")
+            self.staged = {}
+        if got in ("COMING", "NOT_COMING"):
+            db().run("update calls set outcome=? where id=?", "yes" if got == "COMING" else "no", self.call["id"])
 
     def _run(self, key, s, how):
         self.staged.pop(key, None)
@@ -476,11 +525,16 @@ class Agent:
         if k == "cover" and not self.took():
             t += [fn("check_deal", "Check an amount or a day off before you promise it. Returns what's allowed.", kind={"type": "string", "enum": ["extra", "day_off"]}, rupees=opt(RUPEES), day=opt(DAY)),
                   fn("take_shift", "They agreed to take the shift on these terms. Saves it once they've said yes to the full terms.", kind={"type": "string", "enum": ["extra", "day_off"]}, rupees=opt(RUPEES), day=opt(DAY)),
-                  fn("decline_shift", "They clearly can't or don't want to take it.", reason=WHY)]
+                  fn("decline_shift", "They clearly can't or don't want to take it.", reason=WHY),
+                  fn("call_later", "They're busy or want to think. Rings them again in a while.", minutes={"type": "integer", "description": "In how many minutes, 10 if they don't say"})]
         if role == "staff" and k == "cover" and self.took():
             t.append(fn("cannot_come", "They changed their mind and can't take it after all. Someone else will be found.", day=DAY, reason=WHY))
         if role == "staff" and k != "cover":
             t += [fn("confirm_coming", "They say they are coming for their own shift.", day=DAY), fn("cannot_come", "They say they can't come for their own shift. Someone else will be found.", day=DAY, reason=WHY)]
+        if role == "staff" and k == "late":
+            t.append(fn("arrived", "They're already at work and only forgot to check in."))
+        if role == "staff" and k == "talk" and any(engine.can_return(s) for s in engine.shifts(self.p["ws"], iso(), iso(8), who=self.p["id"])):
+            t.append(fn("can_come_after_all", "They said they couldn't come, and now they can.", day=DAY))
         if role == "staff" and k == "talk":
             t.append(fn("ask_advance", "Ask the manager for an advance on their pay.", rupees=RUPEES))
         if role == "staff":
@@ -491,7 +545,7 @@ class Agent:
                   fn("look_pay", "One person's hisaab for this month.", name=WHO),
                   fn("find_cover", "Start phoning people for an empty shift.", station=opt(WHAT), day=opt(DAY)),
                   fn("mark_absent", "Someone on the team can't come. Their shift opens and calling starts.", name=WHO, day=DAY, reason=WHY),
-                  fn("put_on_shift", "Put someone on a shift, or move them to another station that day.", name=WHO, station=WHAT, day=DAY),
+                  fn("put_on_shift", "Put someone on a shift, or move them to another station that day. For an empty shift they are phoned and asked first.", name=WHO, station=WHAT, day=DAY, rupees=opt({"type": "integer", "description": "Extra pay for an empty shift, if the manager names one"}), already_agreed=opt({"type": "boolean", "description": "true only if the manager says this person has already said yes to them"})),
                   fn("take_off_shift", "Remove someone's planned shift.", name=WHO, day=DAY),
                   fn("raise_offer", "One time only: allow more extra pay for a shift nobody agreed to, and call again.", rupees=RUPEES),
                   fn("run_short", "Leave the empty shift empty on purpose.", station=opt(WHAT), day=opt(DAY)),
@@ -535,10 +589,34 @@ class Agent:
     do_take_shift = do_check_deal
 
     def do_decline_shift(self, reason=""):
-        engine.decline(self.call, self.p, speech.english(str(reason or "")))
+        engine.decline(self.call, self.p, speech.english(str(reason or "")), self.ending() == "NO")
         self.staged = {}
         self.done.append("they can't take the shift, and that's fine")
         return {"noted": True, "next": "Thank them in a few words of your own and hang up."}
+
+    def do_call_later(self, minutes=10):
+        m = engine.later(self.call, self.p, minutes)
+        self.staged = {}
+        self.done.append(f"they'll be called again in {m} minutes")
+        return {"saved": True, "what": f"You'll call them again in about {m} minutes, if nobody else has taken it by then.", "next": "Tell them that, say goodbye and hang up."}
+
+    def do_arrived(self):
+        s = engine.check_in(self.p, self.call["shift"])
+        self.done.append("checked them in")
+        db().run("update calls set outcome='yes' where id=?", self.call["id"])
+        return {"saved": True, "what": "They're checked in.", "card": {"title": f"{STATIONS[s['station']][0]}, {day_name(s['day'])}", "detail": when(s), "state": "saved"}}
+
+    def do_can_come_after_all(self, day="tomorrow"):
+        d = self.day(day)
+        s = next((x for x in engine.shifts(self.p["ws"], d, d, who=self.p["id"]) if x["state"] == "absent"), None)
+        if not s:
+            raise Refuse(f"They haven't given up a shift {day_name(d)}.")
+        if self.coming(d) == "COMING":
+            engine.come_back(self.p, s["id"])
+            what = f"coming for {station(s)} {day_name(d)} after all"
+            self.done.append(what)
+            return {"saved": True, "what": what, "card": {"title": f"{STATIONS[s['station']][0]}, {day_name(d)}", "detail": when(s), "state": "saved"}}
+        return self.twice(["back", s["id"]], f"they can come {day_name(d)} for {station(s)} after all", lambda: engine.come_back(self.p, s["id"]), {"title": f"{STATIONS[s['station']][0]}, {day_name(d)}", "detail": when(s)})
 
     def do_confirm_coming(self, day="tomorrow"):
         if self.coming(self.day(day)) != "COMING":
@@ -608,7 +686,7 @@ class Agent:
         s = self.shift_of(x, self.day(day))
         return self.twice(["absent", s["id"]], f"{x['name']} isn't coming {day_name(s['day'])}, and start calling for cover", lambda: engine.cannot_come(self.p, s["id"], str(reason or "")))
 
-    def do_put_on_shift(self, name="", station="", day="tomorrow"):
+    def do_put_on_shift(self, name="", station="", day="tomorrow", rupees=None, already_agreed=False):
         x, d = self.one(name), self.day(day)
         own = next((s for s in engine.shifts(x["ws"], d, d, who=x["id"]) if s["state"] in ("planned", "confirmed")), None)
         if own and own["station"] != station:
@@ -617,8 +695,11 @@ class Agent:
             g = self.gap(station, d)
         except Refuse:
             g = None
-        run = (lambda: engine.assign(self.p, g["id"], x["id"])) if g else (lambda: engine.set_shift(self.p, {"person": x["id"], "day": d, "station": station}))
-        return self.twice(["put", x["id"], station, d], f"{x['name']} on {station} {day_name(d)}, {engine.hour(STATIONS[station][1])} to {engine.hour(STATIONS[station][2])}", run)
+        if g:
+            pay = int(rupees or 2 * engine.day_pay(x))
+            say = f"{x['name']} covers {station} {day_name(d)} for {rs(pay)} extra" + (", as they already agreed" if already_agreed else ". They'll be phoned to ask, and can still say no")
+            return self.twice(["pick", g["id"], x["id"], pay, bool(already_agreed)], say, lambda: engine.pick(self.p, g["id"], x["id"], pay, bool(already_agreed)), saved=None if already_agreed else f"phoning {x['name']} now to ask about {station} {day_name(d)}. The shift isn't covered until they say yes")
+        return self.twice(["put", x["id"], station, d], f"{x['name']} on {station} {day_name(d)}, {engine.hour(STATIONS[station][1])} to {engine.hour(STATIONS[station][2])}", lambda: engine.set_shift(self.p, {"person": x["id"], "day": d, "station": station}))
 
     def do_take_off_shift(self, name="", day="tomorrow"):
         x = self.one(name)
@@ -665,8 +746,8 @@ class Agent:
 
     def do_check_team(self):
         n = engine.start_check(self.p, self.p["ws"], self.p["outlet"])
-        self.done.append(f"phones ringing: {n}")
-        return {"phones_ringing": n} if n else {"note": "Everyone has already confirmed for tomorrow."}
+        self.done.append(f"calling people about tomorrow: {n}")
+        return {"people_being_called": n} if n else {"note": "Everyone has already confirmed for tomorrow."}
 
     def do_change_limit(self, limit="", value=0):
         names = {"max_extra": f"extra pay limit {rs(int(value))} a shift", "min_rest": f"at least {value} hours of rest", "max_covers": f"at most {value} extra shifts in 30 days", "paid_leaves": f"{value} paid leaves a month"}

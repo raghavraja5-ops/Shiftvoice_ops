@@ -3,14 +3,20 @@ import datetime as dt
 import json
 import time
 
-from . import access
-from .config import NEED, OUTLETS, PEOPLE, RING, RULES, STATIONS
+from . import access, push
+from .config import NEED, OUTLETS, PEOPLE, QUIET, RING, RULES, STATIONS
 from .store import bump, db, js, new_id
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 EARLY = 90  # minutes before the start when check-in opens
 LATE = 20  # minutes after the start before someone who hasn't checked in is replaced
+ASK_LATE = 5  # minutes after the start before they're phoned about it
+ON_THE_WAY = 60  # minutes they get instead, once they've said they're coming
+AGAIN = 120  # seconds before someone who didn't answer about a shift is tried once more
+CHECK_AGAIN = 600  # the same for the evening check
+OWNER_AFTER = 600  # seconds an empty shift waits for the manager before the owner hears about it
+TOO_LATE = 120  # minutes of a shift that must be left for it to be worth calling anyone
 WORKING = ("planned", "confirmed", "in", "done")
 
 
@@ -100,7 +106,7 @@ def log(ws, outlet, p, what, ok=True):
 def create_demo():
     ws = new_id()
     with db().tx():
-        db().put("ws", id=ws, created=time.time(), seen=time.time(), rules="{}", checked="{}")
+        db().put("ws", id=ws, created=time.time(), seen=time.time(), rules=json.dumps({"quiet": False}), checked="{}")  # a sample can be tried at any hour
         for k, name, role, outlet, lang, pay, skills, _ in PEOPLE:
             db().put("people", id=f"{ws}.{k}", ws=ws, name=name, role=role, outlet=outlet, lang=lang, pay=pay, skills=json.dumps(skills))
         first = min((today().replace(day=1) - today()).days, -12)
@@ -169,35 +175,42 @@ def day_pay(p):
 
 def candidates(ws, s):
     """Everyone at the outlet, sorted into who can be asked and why the others can't."""
-    r, yes, no = rules(ws), [], []
-    d = date(s["day"])
-    around = shifts(ws, (d - dt.timedelta(days=1)).isoformat(), (d + dt.timedelta(days=1)).isoformat())
-    since = (today() - dt.timedelta(days=30)).isoformat()
-    took = {}
-    for x in db().rows("select person from shifts where ws=? and was is not null and person is not null and day>=?", ws, since):
-        took[x["person"]] = took.get(x["person"], 0) + 1
+    yes, no = [], []
     for p in db().rows("select * from people where ws=? and role='staff' and active=1 and outlet=? order by name", ws, s["outlet"]):
-        mine = [x for x in around if x["person"] == p["id"]]
-        name = {"id": p["id"], "name": p["name"]}
-        if s["station"] not in js(p["skills"], []):
+        if s["station"] not in js(p["skills"], []) or p["id"] == s["was"] or any(x["state"] == "absent" for x in shifts(ws, s["day"], s["day"], who=p["id"])):
             continue
-        if p["id"] == s["was"] or any(x["day"] == s["day"] and x["state"] == "absent" for x in mine):
-            continue
-        if any(x["day"] == s["day"] and x["state"] in WORKING for x in mine):
-            no.append({**name, "why": "Already working that day"})
-            continue
-        gaps = [abs((begins(s) - ends(x)).total_seconds()) / 3600 if ends(x) <= begins(s) else (begins(x) - ends(s)).total_seconds() / 3600 for x in mine if x["state"] in WORKING]
-        rest = round(min(gaps)) if gaps else None
-        if rest is not None and rest < r["min_rest"]:
-            no.append({**name, "why": f"Only {rest} hours of rest"})
-            continue
-        n = took.get(p["id"], 0)
-        if n >= r["max_covers"]:
-            no.append({**name, "why": f"Already took {n} extra shifts"})
-            continue
-        yes.append({**name, "rest": rest, "extra": n, "cost": 2 * day_pay(p)})
+        why, name = working(p, s) or over_limit(p, s), {"id": p["id"], "name": p["name"]}
+        if why:
+            no.append({**name, "why": why})
+        else:
+            yes.append({**name, "rest": rest(p, s), "extra": extra_lately(p), "cost": 2 * day_pay(p)})
     yes.sort(key=lambda x: (x["extra"], x["cost"], x["name"]))
     return yes, no
+
+
+def working(p, s):
+    if any(x["state"] in WORKING and x["id"] != s["id"] for x in shifts(p["ws"], s["day"], s["day"], who=p["id"])):
+        return "Already working that day"
+
+
+def over_limit(p, s):
+    """Why the owner's limits rule this person out, if they do."""
+    r, h, n = rules(p["ws"]), rest(p, s), extra_lately(p)
+    if h is not None and h < r["min_rest"]:
+        return f"Only {h} hours of rest"
+    if n >= r["max_covers"]:
+        return f"Already took {n} extra shifts"
+
+
+def rest(p, s):
+    d = date(s["day"])
+    gaps = [((begins(s) - ends(x)) if ends(x) <= begins(s) else (begins(x) - ends(s))).total_seconds() / 3600
+            for x in shifts(p["ws"], (d - dt.timedelta(days=1)).isoformat(), (d + dt.timedelta(days=1)).isoformat(), who=p["id"]) if x["state"] in WORKING and x["id"] != s["id"]]
+    return round(min(gaps)) if gaps else None
+
+
+def extra_lately(p):
+    return db().one("select count(*) n from shifts where ws=? and person=? and was is not null and day>=?", p["ws"], p["id"], iso(-30))["n"]
 
 
 def free_days(ws, p, s):
@@ -231,6 +244,7 @@ def confirm_shift(actor, sid):
     if s["state"] not in ("planned", "confirmed"):
         raise Refuse("That shift can't be confirmed any more.")
     db().run("update shifts set state='confirmed' where id=?", sid)
+    hush(sid)
     log(actor["ws"], s["outlet"], actor, f"Confirmed {STATIONS[s['station']][0].lower()} {day_name(s['day'])}")
     bump(actor["ws"])
     return s
@@ -245,6 +259,7 @@ def check_in(actor, sid):
     if now() < begins(s) - dt.timedelta(minutes=EARLY):
         raise Refuse("It's too early to check in.")
     db().run("update shifts set state='in' where id=?", sid)
+    hush(sid)
     log(actor["ws"], s["outlet"], actor, "Checked in")
     bump(actor["ws"])
     return s
@@ -262,10 +277,42 @@ def cannot_come(actor, sid, reason=""):
         db().run("update shifts set state=?, note=? where id=?", "off" if undo_deal(s) else "absent", reason[:120], sid)
         o = _add(s["ws"], s["outlet"], s["day"], s["station"], None, "open", s["person"], s["start"], s["end"])
         log(s["ws"], s["outlet"], actor, f"{person(s['ws'], s['person'])['name']} can't come {day_name(s['day'])}" + (f": {reason[:80]}" if reason else ""))
-        if rules(s["ws"])["auto"]:
-            find_cover(None, s["ws"], o)
+        hush(sid)
+        find_cover(None, s["ws"], o, ring=rules(s["ws"])["auto"])
         bump(s["ws"])
     return shift(s["ws"], o)
+
+
+def can_return(s):
+    """The empty shift someone left behind, if it's still theirs to take back."""
+    if s["state"] != "absent" or ends(s) < now():
+        return None
+    return db().one("select * from shifts where ws=? and outlet=? and day=? and station=? and start=? and person is null and state in ('open','short')", s["ws"], s["outlet"], s["day"], s["station"], s["start"])
+
+
+def come_back(actor, sid):
+    """They can come after all. It's their shift again unless someone has already agreed to cover it."""
+    with db().tx():
+        s = shift(actor["ws"], sid)
+        if s["person"] != actor["id"]:
+            access.need(actor, "roster.edit", s["outlet"])
+        o = can_return(s)
+        if not o:
+            raise Refuse("Someone else has already agreed to cover that shift. Ask the manager.")
+        for c in db().rows("select * from covers where shift=? and state in ('calling','manager')", o["id"]):
+            _stop(c)
+        db().run("update shifts set state='off' where id=?", o["id"])
+        db().run("update shifts set state='confirmed', note=null where id=?", sid)
+        name = person(s["ws"], s["person"])["name"]
+        log(s["ws"], s["outlet"], actor, f"{name} can come {day_name(s['day'])} after all")
+        push.leads(s["ws"], s["outlet"], f"{name} can come after all", about(s))
+        bump(s["ws"])
+    return shift(s["ws"], sid)
+
+
+def about(s):
+    d = day_name(s["day"])
+    return f"{STATIONS[s['station']][0]}, {d}, {when(s)}"
 
 
 def undo_deal(s):
@@ -286,53 +333,126 @@ def no_show(s):
     p = person(s["ws"], s["person"])
     lead = db().one("select * from people where ws=? and role='owner' and active=1", s["ws"])
     note({**p, "outlet": s["outlet"]}, f"{p['name']} hasn't checked in for {STATIONS[s['station']][0].lower()} {day_name(s['day'])}.")
-    return cannot_come(lead, s["id"], f"No check-in {LATE} minutes after the start")
+    return cannot_come(lead, s["id"], "Didn't check in")
 
 
-def find_cover(actor, ws, sid, cap=None):
+def find_cover(actor, ws, sid, cap=None, ring=True):
+    """Lines people up for an empty shift and starts calling. With ring off, it waits for the manager to say so."""
     with db().tx():
         s = shift(ws, sid)
         if actor:
             access.need(actor, "cover.run", s["outlet"])
         if s["person"] or s["state"] not in ("open", "short"):
             raise Refuse("That shift already has someone.")
+        if ends(s) < now():
+            raise Refuse("That shift is already over.")
         if db().one("select 1 from covers where shift=? and state='calling'", sid):
             raise Refuse("I'm already calling people for that shift.")
+        # A clear no that more money wouldn't change is respected: that person isn't called about this shift again.
+        firm = {x["id"]: x.get("said") for c in db().rows("select c.people from covers c join shifts s on s.id=c.shift where s.ws=? and s.outlet=? and s.day=? and s.station=? order by c.at", ws, s["outlet"], s["day"], s["station"]) for x in js(c["people"], []) if x.get("firm")}
         yes, no = candidates(ws, s)
-        ppl = [{**p, "state": "waiting"} for p in yes] + [{**p, "state": "skipped"} for p in no]
+        if cap and not [x for x in yes if x["id"] not in firm]:
+            raise Refuse("Nobody is left to call: they all said no for reasons other than money. Pick someone, or run short.")
+        ppl = [{**p, "state": "waiting"} for p in yes if p["id"] not in firm] + [{**p, "state": "no", "firm": True, "said": firm[p["id"]]} for p in yes if p["id"] in firm] + [{**p, "state": "skipped"} for p in no]
         db().run("update covers set state='stopped' where shift=? and state='manager'", sid)
         db().run("update shifts set state='open' where id=?", sid)
         c = new_id()
-        db().put("covers", id=c, ws=ws, outlet=s["outlet"], shift=sid, state="calling", cap=cap or rules(ws)["max_extra"], people=json.dumps(ppl), by=actor["id"] if actor else None, at=time.time())
-        log(ws, s["outlet"], actor, f"Looking for cover: {STATIONS[s['station']][0].lower()} {day_name(s['day'])}")
-        ring_next(c)
+        db().put("covers", id=c, ws=ws, outlet=s["outlet"], shift=sid, state="calling" if ring else "manager", cap=cap or rules(ws)["max_extra"], people=json.dumps(ppl), by=actor["id"] if actor else None, at=time.time(), asked_at=time.time())
+        if ring:
+            log(ws, s["outlet"], actor, f"Looking for cover: {STATIONS[s['station']][0].lower()} {day_name(s['day'])}")
+            ring_next(c)
+        else:
+            push.leads(ws, s["outlet"], "A shift is empty", about(s))
         bump(ws)
     return db().one("select * from covers where id=?", c)
 
 
-def _mark(cover, pid, state, said=None):
-    ppl = js(cover["people"], [])
+def _mark(cid, pid, state, said=None, **more):
+    ppl = js(db().one("select people from covers where id=?", cid)["people"], [])
     for p in ppl:
         if p["id"] == pid:
-            p["state"] = state
+            p.update(state=state, **more)
             if said:
                 p["said"] = said[:160]
-    cover["people"] = json.dumps(ppl)
-    db().run("update covers set people=? where id=?", cover["people"], cover["id"])
+    db().run("update covers set people=? where id=?", json.dumps(ppl), cid)
+
+
+def busy(pid):
+    return db().one("select 1 from calls where person=? and state in ('ringing','live')", pid) is not None
+
+
+def ring(pid, ws, outlet, kind, sid, cover=None):
+    i = new_id()
+    db().put("calls", id=i, ws=ws, outlet=outlet, person=pid, kind=kind, cover=cover, shift=sid, state="ringing", at=time.time())
+    push.call(i)
+    return i
+
+
+def sleeping(ws, s):
+    """At night nobody is rung about a shift that can wait for the morning."""
+    n, (a, b) = now(), QUIET
+    if not rules(ws)["quiet"] or b <= n.hour < a:
+        return False
+    up = dt.datetime.combine(n.date() + dt.timedelta(days=n.hour >= a), dt.time(b), IST)
+    return begins(s) >= up + dt.timedelta(hours=4)
 
 
 def ring_next(cid):
+    """One phone at a time: first everyone who hasn't been asked, then once more those who didn't answer."""
     c = db().one("select * from covers where id=?", cid)
     if c["state"] != "calling" or db().one("select 1 from calls where cover=? and state in ('ringing','live')", cid):
         return
-    for p in js(c["people"], []):
-        if p["state"] == "waiting":
-            _mark(c, p["id"], "ringing")
-            db().put("calls", id=new_id(), ws=c["ws"], outlet=c["outlet"], person=p["id"], kind="cover", cover=cid, shift=c["shift"], state="ringing", at=time.time())
-            return bump(c["ws"])
-    db().run("update covers set state='manager' where id=?", cid)
+    s, wait, t = shift(c["ws"], c["shift"]), False, time.time()
+    if sleeping(c["ws"], s):
+        return
+    if now() < ends(s) - dt.timedelta(minutes=TOO_LATE):
+        ppl = js(c["people"], [])
+        for p in [x for x in ppl if x["state"] == "waiting"] + [x for x in ppl if x["state"] in ("no_answer", "later") and x.get("tries", 0) < 2]:
+            if c["pick"] and p["id"] != c["pick"]:
+                continue
+            x = db().one("select * from people where id=? and active=1", p["id"])
+            why = (working(x, s) or (None if c["pick"] else over_limit(x, s))) if x else "Left the team"  # things may have changed since the list was made
+            if why:
+                _mark(cid, p["id"], "skipped", why=why)
+            elif busy(p["id"]) or t < p.get("next", 0):
+                wait = True
+            else:
+                _mark(cid, p["id"], "ringing", tries=p.get("tries", 0) + 1)
+                ring(p["id"], c["ws"], c["outlet"], "cover", c["shift"], cid)
+                return bump(c["ws"])
+    if wait:
+        return  # the clock comes back to it
+    db().run("update covers set state='manager', asked_at=? where id=?", t, cid)
     log(c["ws"], c["outlet"], None, "Nobody could cover. Asked the manager.")
+    push.leads(c["ws"], c["outlet"], "Nobody could cover a shift", about(s) + ". Your decision is needed.")
     bump(c["ws"])
+
+
+def call_back(p, cid):
+    """Someone who missed the call, or changed their mind, asks to be rung about it now."""
+    with db().tx():
+        c = db().one("select * from covers where id=? and ws=?", cid, p["ws"])
+        if not c or p["id"] not in [x["id"] for x in js(c["people"], []) if x["state"] != "skipped"]:
+            raise Refuse("I can't find that shift.")
+        s = shift(c["ws"], c["shift"])
+        if c["state"] not in ("calling", "manager") or s["person"] or ends(s) < now():
+            raise Refuse("That shift has been taken care of. Thank you.")
+        if busy(p["id"]):
+            raise Refuse("You're already on a call.")
+        db().run("update covers set state='calling', pick=case when pick is null then null else ? end where id=?", p["id"], cid)
+        _mark(cid, p["id"], "ringing", tries=2, firm=False)
+        ring(p["id"], c["ws"], c["outlet"], "cover", c["shift"], cid)
+        bump(c["ws"])
+
+
+def later(call, p, minutes):
+    """They asked to be called again in a bit. Others may be asked in the meantime."""
+    s = shift(p["ws"], call["shift"])
+    m = max(2, min(int(minutes or 10), 60, max(2, int((begins(s) - now()).total_seconds() / 60 / 6))))
+    db().run("update calls set outcome='later' where id=?", call["id"])
+    _mark(call["cover"], p["id"], "later", f"Call back in {m} minutes", next=time.time() + m * 60, tries=1)
+    bump(call["ws"])
+    return m
 
 
 def take(call, p, kind, rupees=None, day=None):
@@ -341,13 +461,18 @@ def take(call, p, kind, rupees=None, day=None):
         c = db().one("select * from covers where id=?", call["cover"])
         s = shift(c["ws"], c["shift"])
         if c["state"] != "calling" or s["person"]:
-            raise Refuse("Someone else has already taken this shift.")
+            raise Refuse("Someone else has already taken this shift." if s["person"] else "Nobody is needed for this shift any more.")
+        why = working(p, s) or (None if c["pick"] else over_limit(p, s))
+        if why:
+            raise Refuse(f"It can't be given to them: {why.lower()}.")
+        person(p["ws"], p["id"])  # they may have left the team since the call began
         o = offers(c, p)
         if kind == "day_off":
             if day not in o["days"]:
                 raise Refuse("That day isn't available. Available: " + (", ".join(day_name(x) for x in o["days"]) or "none") + ".")
             own = next(x for x in shifts(c["ws"], day, day, who=p["id"]) if x["state"] in ("planned", "confirmed"))
             db().run("update shifts set state='off', note='Swapped for a covered shift' where id=?", own["id"])
+            hush(own["id"])
             rupees = 0
         elif kind == "extra":
             if o["max"] is None:
@@ -361,22 +486,27 @@ def take(call, p, kind, rupees=None, day=None):
         deal = {"kind": kind, "rupees": rupees, "day": day}
         db().run("update shifts set person=?, state='confirmed' where id=?", p["id"], s["id"])
         db().run("update covers set state='covered', person=?, deal=?, done_at=? where id=?", p["id"], json.dumps(deal), time.time(), c["id"])
-        _mark(c, p["id"], "yes")
+        _mark(c["id"], p["id"], "yes")
         db().put("ledger", id=new_id(), ws=c["ws"], outlet=c["outlet"], person=p["id"], kind=kind, amount=rupees, day=day or s["day"], note=f"Covering {STATIONS[s['station']][0].lower()} {date(s['day']).day} {date(s['day']):%b}", state="agreed", call=call["id"], by=p["name"], at=time.time())
         db().run("update calls set outcome='yes' where id=?", call["id"])
         log(c["ws"], c["outlet"], p, f"Took {STATIONS[s['station']][0].lower()} {day_name(s['day'])} for " + (f"₹{rupees:,}" if kind == "extra" else f"{day_name(day)} off"))
+        for x in db().rows("select id from calls where cover=? and id!=? and state='ringing'", c["id"], call["id"]):
+            db().run("update calls set state='done', ended=?, outcome='stopped' where id=?", time.time(), x["id"])
+        push.leads(c["ws"], c["outlet"], f"{p['name']} is covering", about(s))
+        if s["was"]:
+            push.staff(s["was"], "covered", s)
         bump(c["ws"])
     return deal
 
 
-def decline(call, p, reason=""):
+def decline(call, p, reason="", firm=False):
     db().run("update calls set outcome='no', said=? where id=?", reason[:160], call["id"])
     if call["cover"]:
-        _mark(db().one("select * from covers where id=?", call["cover"]), p["id"], "no", reason)
+        _mark(call["cover"], p["id"], "no", reason, firm=bool(firm))
     bump(call["ws"])
 
 
-def decide(actor, cid, how, rupees=None, pid=None):
+def decide(actor, cid, how, rupees=None, pid=None, agreed=False):
     """What a manager can do when nobody said yes."""
     with db().tx():
         c = db().one("select * from covers where id=? and ws=?", cid, actor["ws"])
@@ -392,38 +522,56 @@ def decide(actor, cid, how, rupees=None, pid=None):
             _stop(c)
             return find_cover(actor, c["ws"], c["shift"], rupees)
         if how == "assign":
-            assign(actor, c["shift"], pid)
-        elif how == "short":
-            _stop(c)
-            db().run("update shifts set state='short' where id=?", c["shift"])
-            log(c["ws"], c["outlet"], actor, "Chose to run short")
-        else:
+            return pick(actor, c["shift"], pid, rupees, agreed)
+        if how != "short":
             raise Refuse("I don't know that choice.")
+        _stop(c)
+        db().run("update shifts set state='short' where id=?", c["shift"])
+        log(c["ws"], c["outlet"], actor, "Chose to run short")
         bump(c["ws"])
     return db().one("select * from covers where id=?", cid)
 
 
 def _stop(c):
     db().run("update covers set state='stopped', done_at=? where id=?", time.time(), c["id"])
-    db().run("update calls set state='done', ended=?, outcome=coalesce(outcome,'stopped') where cover=? and state='ringing'", time.time(), c["id"])
+    for x in db().rows("select id from calls where cover=? and state='ringing'", c["id"]):
+        db().run("update calls set state='done', ended=?, outcome='stopped' where id=?", time.time(), x["id"])
+        push.call(x["id"])
 
 
-def assign(actor, sid, pid):
-    """A manager puts someone on a shift directly."""
+def pick(actor, sid, pid, rupees=None, agreed=False):
+    """A manager chooses who should take an empty shift. That person is phoned and can still say no, unless they've already agreed face to face."""
     with db().tx():
         s = shift(actor["ws"], sid)
         access.need(actor, "roster.edit", s["outlet"])
-        p = person(actor["ws"], pid)
-        if p["outlet"] != s["outlet"]:
+        p, top = person(actor["ws"], pid), 2 * rules(actor["ws"])["max_extra"]
+        if s["person"] or s["state"] not in ("open", "short") or ends(s) < now():
+            raise Refuse("That shift can't be filled any more.")
+        if p["outlet"] != s["outlet"] or p["role"] != "staff":
             raise Refuse(f"{p['name']} works at the other outlet.")
-        if any(x["state"] in WORKING and x["id"] != sid for x in shifts(s["ws"], s["day"], s["day"], who=pid)):
-            raise Refuse(f"{p['name']} is already working {day_name(s['day'])}.")
+        why = working(p, s) or (over_limit(p, s) if actor["role"] != "owner" else None)
+        if why:
+            raise Refuse(f"{p['name']} can't take it: {why.lower()}.")
+        rupees = int(rupees or 2 * day_pay(p))
+        if not 2 * day_pay(p) <= rupees <= max(top, 2 * day_pay(p)):
+            raise Refuse(f"{p['name']}'s extra pay has to be between ₹{2 * day_pay(p):,}, which is double a normal day, and ₹{max(top, 2 * day_pay(p)):,}.")
+        was = db().one("select people from covers where shift=? order by at desc", sid)
         for c in db().rows("select * from covers where shift=? and state in ('calling','manager')", sid):
             _stop(c)
-        db().run("update shifts set person=?, state='planned' where id=?", pid, sid)
-        log(s["ws"], s["outlet"], actor, f"Put {p['name']} on {STATIONS[s['station']][0].lower()} {day_name(s['day'])}")
+        i = new_id()
+        ppl = [x for x in js(was["people"], []) if x["id"] != pid and x["state"] not in ("waiting", "ringing", "talking")] if was else []
+        db().run("update shifts set state='open' where id=?", sid)
+        db().put("covers", id=i, ws=s["ws"], outlet=s["outlet"], shift=sid, state="calling", cap=rupees, people=json.dumps([{"id": pid, "name": p["name"], "state": "waiting"}] + ppl), by=actor["id"], at=time.time(), asked_at=time.time(), pick=pid)
+        log(s["ws"], s["outlet"], actor, f"Picked {p['name']} for {STATIONS[s['station']][0].lower()} {day_name(s['day'])}")
+        if agreed:
+            k, t = new_id(), time.time()
+            db().put("calls", id=k, ws=s["ws"], outlet=s["outlet"], person=pid, kind="cover", cover=i, shift=sid, state="done", at=t, ended=t, said=f"Agreed in person with {actor['name']}")
+            take(db().one("select * from calls where id=?", k), p, "extra", rupees)
+            push.staff(pid, "new", s)
+        else:
+            ring_next(i)
         bump(s["ws"])
-    return shift(s["ws"], sid)
+    return db().one("select * from covers where id=?", i)
 
 
 def set_shift(actor, d):
@@ -438,7 +586,10 @@ def set_shift(actor, d):
                 for c in db().rows("select * from covers where shift=? and state in ('calling','manager')", s["id"]):
                     _stop(c)
                 undo_deal(s)
+                hush(s["id"])
                 db().run("delete from shifts where id=?", s["id"])
+                if s["person"]:
+                    push.staff(s["person"], "removed", s)
                 log(s["ws"], s["outlet"], actor, f"Removed {STATIONS[s['station']][0].lower()} {day_name(s['day'])}")
                 return bump(s["ws"])
         p = person(actor["ws"], d.get("person"))
@@ -450,12 +601,25 @@ def set_shift(actor, d):
             raise Refuse("That day has already passed.")
         if any(x["state"] in WORKING and x["id"] != d.get("id") for x in shifts(p["ws"], day, day, who=p["id"])):
             raise Refuse(f"{p['name']} is already working {day_name(day)}.")
+        if d.get("id") and s["state"] not in ("planned", "confirmed"):
+            raise Refuse("That shift can't be changed any more.")
+        new = {"id": d.get("id"), "day": day, "start": STATIONS[st][1], "end": STATIONS[st][2]}
+        if ends(new) < now():
+            raise Refuse("That shift is already over for today.")
+        h = rest(p, new)
+        if h is not None and h < rules(p["ws"])["min_rest"] and actor["role"] != "owner":
+            raise Refuse(f"{p['name']} would get only {h} hours of rest. The owner's limit is {rules(p['ws'])['min_rest']}.")
         if d.get("id"):
-            if s["state"] not in ("planned", "confirmed"):
-                raise Refuse("That shift can't be changed any more.")
-            db().run("update shifts set station=?, start=?, end=?, day=? where id=?", st, STATIONS[st][1], STATIONS[st][2], day, d["id"])
+            hush(d["id"])
+            # A yes to the old shift isn't a yes to the new one.
+            db().run("update shifts set station=?, start=?, end=?, day=?, state='planned', note='changed' where id=?", st, STATIONS[st][1], STATIONS[st][2], day, d["id"])
         else:
-            _add(p["ws"], p["outlet"], day, st, p["id"])
+            d["id"] = _add(p["ws"], p["outlet"], day, st, p["id"])
+            db().run("update shifts set note='new' where id=?", d["id"])
+        x = shift(p["ws"], d["id"])
+        push.staff(p["id"], x["note"], x)
+        if day <= iso(1):
+            queue_check(x)
         log(p["ws"], p["outlet"], actor, f"{p['name']}: {STATIONS[st][0].lower()} {day_name(day)}")
         bump(p["ws"])
 
@@ -463,22 +627,58 @@ def set_shift(actor, d):
 # ---------- the evening check ----------
 
 def start_check(actor, ws, outlet=None, day=None):
-    """Ring everyone who hasn't confirmed. Returns how many phones are ringing."""
+    """Ring everyone who hasn't confirmed. Returns how many are being called."""
     n, day = 0, day or iso(1)
     for o in OUTLETS if not outlet or outlet == "all" else [outlet]:
         if actor:
             access.need(actor, "cover.run", o)
         with db().tx():
-            for s in shifts(ws, day, day, o):
-                if s["state"] != "planned" or not s["person"] or db().one("select 1 from calls where shift=? and person=? and state in ('ringing','live')", s["id"], s["person"]):
-                    continue
-                db().put("calls", id=new_id(), ws=ws, outlet=o, person=s["person"], kind="check", shift=s["id"], state="ringing", at=time.time())
-                n += 1
-            if n:
+            k = sum(queue_check(s) for s in shifts(ws, day, day, o) if s["state"] == "planned" and s["person"])
+            if k:
                 log(ws, o, actor, f"Checked who's coming {day_name(day)}")
+            n += k
     if n:
         bump(ws)
     return n
+
+
+def queue_check(s, kind="check", at=None):
+    """Puts one check call in line. It rings now if the person's phone is free, or as soon as it is."""
+    if db().one("select 1 from calls where shift=? and person=? and state in ('queued','ringing','live')", s["id"], s["person"]):
+        return False
+    if at is None and not busy(s["person"]) and not sleeping(s["ws"], s):
+        ring(s["person"], s["ws"], s["outlet"], kind, s["id"])
+    else:
+        db().put("calls", id=new_id(), ws=s["ws"], outlet=s["outlet"], person=s["person"], kind=kind, shift=s["id"], state="queued", at=at or time.time())
+    bump(s["ws"])
+    return True
+
+
+def check_one(actor, sid):
+    s = shift(actor["ws"], sid)
+    access.need(actor, "cover.run", s["outlet"])
+    if s["state"] not in ("planned", "confirmed") or not s["person"]:
+        raise Refuse("There's nobody to call about that shift.")
+    if not queue_check(s):
+        raise Refuse("They're already being called.")
+
+
+def hush(sid):
+    """What a check call was going to ask is settled, so it stops ringing."""
+    db().run("delete from calls where shift=? and state='queued'", sid)
+    for c in db().rows("select id from calls where shift=? and kind in ('check','late') and state='ringing'", sid):
+        db().run("update calls set state='done', ended=?, outcome='stopped' where id=?", time.time(), c["id"])
+        push.call(c["id"])
+
+
+def tries(s):
+    return db().one("select count(*) n from calls where shift=? and person=? and kind='check' and outcome is null and state in ('missed','declined','done')", s["id"], s["person"])["n"]
+
+
+def unreached(ws, outlets):
+    """People who were called twice about today or tomorrow and never gave an answer."""
+    return [s for o in outlets for s in shifts(ws, iso(), iso(1), o) if s["state"] == "planned" and s["person"] and ends(s) > now() and tries(s) >= 2
+            and not db().one("select 1 from calls where shift=? and state in ('queued','ringing','live')", s["id"])]
 
 
 # ---------- calls ----------
@@ -490,7 +690,7 @@ def answer(p, cid):
             raise Refuse("That call has ended.")
         db().run("update calls set state='live', answered=? where id=?", time.time(), cid)
         if c["cover"]:
-            _mark(db().one("select * from covers where id=?", c["cover"]), p["id"], "talking")
+            _mark(c["cover"], p["id"], "talking")
         bump(p["ws"])
     return db().one("select * from calls where id=?", cid)
 
@@ -535,10 +735,19 @@ def end(cid, state="done"):
         if c["kind"] == "talk" and len(js(c["log"], [])) < 2:
             db().run("delete from calls where id=?", cid)
         if c["cover"]:
-            k = db().one("select * from covers where id=?", c["cover"])
             if c["outcome"] is None:
-                _mark(k, c["person"], {"missed": "no_answer", "declined": "no"}.get(state, "no_answer"), {"declined": "Declined the call", "missed": "No answer"}.get(state, "Hung up without deciding"))
+                _mark(c["cover"], c["person"], "no" if state == "declined" else "no_answer", {"declined": "Declined the call", "missed": "No answer"}.get(state, "Hung up without deciding"), next=time.time() + AGAIN)
             ring_next(c["cover"])
+        elif c["kind"] == "check" and c["outcome"] is None:
+            s = db().one("select * from shifts where id=?", c["shift"])
+            if s and s["state"] == "planned" and s["person"] == c["person"] and ends(s) > now():
+                n = tries(s)
+                if n < 2:
+                    queue_check(s, at=time.time() + CHECK_AGAIN)
+                elif n == 2:
+                    push.leads(c["ws"], c["outlet"], f"Is {person(c['ws'], c['person'])['name']} coming?", about(s) + ". Called twice, no clear answer.")
+        if c["state"] == "ringing":
+            push.call(cid)
         bump(c["ws"])
 
 
@@ -585,6 +794,7 @@ def ask_advance(p, amount):
         raise Refuse("There's already an advance waiting for the manager.")
     db().put("ledger", id=new_id(), ws=p["ws"], outlet=p["outlet"], person=p["id"], kind="advance", amount=amount, day=iso(), note="Advance", state="pending", at=time.time())
     log(p["ws"], p["outlet"], p, f"Asked for ₹{amount:,} in advance")
+    push.leads(p["ws"], p["outlet"], f"{p['name']} wants an advance", f"₹{amount:,}")
     bump(p["ws"])
 
 
@@ -608,6 +818,7 @@ def settle(actor, lid, yes):
     if not access.can(actor, "pay.approve", x["outlet"]) or not access.sees_pay(actor, p) or p["id"] == actor["id"]:
         raise access.Denied("pay.approve")
     db().run("update ledger set state=?, by=?, day=? where id=?", "agreed" if yes else "refused", actor["name"], iso(), lid)
+    push.staff(p["id"], "yes" if yes else "no", body=f"₹{x['amount']:,}")
     log(x["ws"], x["outlet"], actor, f"{'Approved' if yes else 'Refused'} {p['name']}'s ₹{x['amount']:,} advance")
     bump(x["ws"])
 
@@ -633,6 +844,7 @@ def note(p, text):
     if not text:
         raise Refuse("What should I pass on?")
     db().put("notes", id=new_id(), ws=p["ws"], outlet=p["outlet"], person=p["id"], text=text, at=time.time())
+    push.leads(p["ws"], p["outlet"], f"Message from {p['name']}", text)
     bump(p["ws"])
 
 
@@ -641,6 +853,7 @@ def reply(actor, nid, text):
     if not n:
         raise Refuse("That's already answered.")
     access.need(actor, "roster.edit", n["outlet"])
+    push.staff(n["person"], "reply", body=" ".join(str(text or "OK").split())[:120])
     db().run("update notes set reply=?, replied_by=?, replied_at=? where id=?", " ".join(str(text or "OK").split())[:240], actor["name"], time.time(), nid)
     bump(actor["ws"])
 
@@ -661,7 +874,7 @@ def change_rule(actor, key, value):
         value = sorted({int(x) for x in value if str(x).isdigit() and int(x) < 7}) if isinstance(value, list) else None
         if value is None:
             raise Refuse("Pick the days.")
-    elif key == "auto":
+    elif key in ("auto", "quiet"):
         value = bool(value)
     else:
         raise Refuse("I don't know that limit.")
@@ -673,6 +886,16 @@ def change_rule(actor, key, value):
 
 
 # ---------- the clock ----------
+
+def late(s, n):
+    """The shift has begun and they haven't checked in. They're phoned first, and replaced only if that doesn't settle it."""
+    c = db().one("select * from calls where shift=? and person=? and kind='late' order by at desc", s["id"], s["person"])
+    if not c:
+        return queue_check(s, "late")
+    grace = ON_THE_WAY if c["outcome"] == "yes" else LATE
+    if c["state"] != "live" and begins(s) + dt.timedelta(minutes=grace) < n:
+        no_show(s)
+
 
 def tick(ws):
     t = time.time()
@@ -687,6 +910,29 @@ def tick(ws):
         db().run("update ws set checked=? where id=?", json.dumps(done), ws)
         if t - w["created"] > 600:  # a sample restaurant opened in the evening starts quiet
             start_check(None, ws)
+            for s in shifts(ws, iso(), iso(1)):
+                if s["state"] == "open" and ends(s) > n and not db().one("select 1 from covers where shift=? and state in ('calling','manager')", s["id"]):
+                    find_cover(None, ws, s["id"], ring=r["auto"])
+    for c in db().rows("select * from calls where ws=? and state='queued' and at<=? order by at", ws, t):
+        s = db().one("select * from shifts where id=?", c["shift"])
+        if not s or s["person"] != c["person"] or s["state"] not in ("planned", "confirmed") or ends(s) < n:
+            db().run("delete from calls where id=?", c["id"])
+        elif not busy(c["person"]) and not sleeping(ws, s):
+            db().run("update calls set state='ringing', at=? where id=?", t, c["id"])
+            push.call(c["id"])
+            bump(ws)
+    for c in db().rows("select * from covers where ws=? and state in ('calling','manager')", ws):
+        s = shift(ws, c["shift"])
+        if ends(s) < n:
+            _stop(c)
+            db().run("update shifts set state='short' where id=? and person is null", s["id"])
+            bump(ws)
+        elif c["state"] == "calling":
+            with db().tx():
+                ring_next(c["id"])
+        elif not c["urged"] and t - (c["asked_at"] or c["at"]) > OWNER_AFTER:
+            db().run("update covers set urged=1 where id=?", c["id"])
+            push.leads(ws, c["outlet"], "A shift is still empty", about(s) + ". Nobody has decided yet.", ("owner",))
     if done.get("day") != iso():
         done["day"] = iso()
         db().run("update ws set checked=? where id=?", json.dumps(done), ws)
@@ -695,8 +941,8 @@ def tick(ws):
         if s["state"] in ("planned", "confirmed") and w["demo"] and begins(s) < n:
             db().run("update shifts set state='in' where id=?", s["id"])  # nobody is really at the sample restaurant to check in
             bump(ws)
-        elif s["state"] in ("planned", "confirmed") and s["person"] and begins(s) + dt.timedelta(minutes=LATE) < n < ends(s):
-            no_show(s)
+        elif s["state"] in ("planned", "confirmed") and s["person"] and begins(s) + dt.timedelta(minutes=ASK_LATE) < n < ends(s):
+            late(s, n)
         elif s["state"] == "in" and ends(s) < n:
             db().run("update shifts set state='done' where id=?", s["id"])
             bump(ws)
@@ -712,6 +958,23 @@ def _extend(ws):
         top = (date(top) + dt.timedelta(days=1)).isoformat()
         for s in shifts(ws, *[(date(top) - dt.timedelta(days=7)).isoformat()] * 2):
             who = s["was"] if s["was"] else s["person"]
-            if who and not (s["was"] and s["person"] is None and s["state"] not in ("open", "short")) and not db().one("select 1 from shifts where ws=? and day=? and person=?", ws, top, who):
+            if who and not db().one("select 1 from people where id=? and active=1", who):
+                if not db().one("select 1 from shifts where ws=? and day=? and outlet=? and station=? and was=?", ws, top, s["outlet"], s["station"], who):
+                    _add(ws, s["outlet"], top, s["station"], None, "open", who)
+            elif who and not (s["was"] and s["person"] is None and s["state"] not in ("open", "short")) and not db().one("select 1 from shifts where ws=? and day=? and person=?", ws, top, who):
                 _add(ws, s["outlet"], top, s["station"], who)
     bump(ws)
+
+
+def leave_team(ws, pid):
+    """Someone was removed. Their coming shifts are empty now, and the ones that can't wait get cover."""
+    for s in shifts(ws, iso(), iso(60), who=pid):
+        if s["state"] in ("planned", "confirmed") and begins(s) > now():
+            undo_deal(s)
+            db().run("update shifts set person=null, was=?, state='open' where id=?", pid, s["id"])
+            if s["day"] <= iso(1):
+                find_cover(None, ws, s["id"], ring=rules(ws)["auto"])
+    db().run("delete from calls where person=? and state='queued'", pid)
+    db().run("delete from push where person=?", pid)
+    for c in db().rows("select id from calls where person=? and state='ringing'", pid):
+        end(c["id"], "declined")

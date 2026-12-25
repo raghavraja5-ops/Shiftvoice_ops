@@ -24,6 +24,7 @@ create table if not exists ledger(id text primary key, ws text, outlet text, per
 create table if not exists notes(id text primary key, ws text, outlet text, person text, text text, at real, reply text, replied_by text, replied_at real);
 create table if not exists payruns(ws text, outlet text, month text, by text, at real, total integer, primary key(ws, outlet, month));
 create table if not exists log(id integer primary key autoincrement, ws text, outlet text, person text, what text, allowed integer, at real);
+create table if not exists push(endpoint text primary key, ws text, person text, p256dh text, auth text, at real);
 create table if not exists usage(day text, scope text, n real, primary key(day,scope));
 """
 
@@ -43,8 +44,12 @@ class DB:
     """One connection behind one lock: writes are short and never wait on the network."""
 
     def __init__(self):
-        self.c = connect()
+        self.c, self.later = connect(), []
         self.c.executescript(SCHEMA)
+        have = {r["name"] for r in self.c.execute("pragma table_info(covers)")}
+        for k, t in (("pick", "text"), ("asked_at", "real"), ("urged", "integer")):  # added after the first version
+            if k not in have:
+                self.c.execute(f"alter table covers add column {k} {t}")
 
     def rows(self, sql, *a):
         with LOCK:
@@ -63,13 +68,21 @@ class DB:
         with LOCK:
             return self.c.execute(f"insert into {table}({','.join(v)}) values({','.join('?' * len(v))})", tuple(v.values())).lastrowid
 
+    def after(self, f):
+        """Runs f once the current change is saved, and not at all if it's undone."""
+        with LOCK:
+            if self.c.in_transaction:
+                self.later.append(f)
+                return
+        f()
+
     def tx(self):
-        return _Tx(self.c)
+        return _Tx(self)
 
 
 class _Tx:
-    def __init__(self, c):
-        self.c = c
+    def __init__(self, d):
+        self.d, self.c = d, d.c
 
     def __enter__(self):
         LOCK.acquire()
@@ -78,11 +91,15 @@ class _Tx:
             self.c.execute("begin immediate")
 
     def __exit__(self, t, *_):
+        run = []
         try:
             if not self.nested:
+                run, self.d.later = self.d.later, []
                 self.c.execute("rollback" if t else "commit")
         finally:
             LOCK.release()
+        for f in run if not t else ():
+            f()
 
 
 _db = None

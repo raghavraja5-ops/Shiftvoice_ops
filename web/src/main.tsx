@@ -6,6 +6,7 @@ import { CallLayer } from './call/screen'
 import { StartPage } from './demo/start'
 import { api, message, saved } from './lib/api'
 import { useLive } from './lib/live'
+import { ringElsewhere } from './lib/push'
 import { useRinging } from './lib/ringing'
 import { demo, Session, SessionContext } from './lib/session'
 import { Button, Empty, Loading, Toasts } from './ui/base'
@@ -27,7 +28,7 @@ function App() {
   const [note, setNote] = useState<string | null>(null), [joining, setJoining] = useState(!!invite), [, go] = useLocation()
   const enter = (t: string) => { if (!as) saved.set(TOKEN, t); setNote(null); setToken(t) }
   useEffect(() => { if (invite) api<{ token: string }>('join', { code: invite }).then(d => enter(d!.token), e => setNote(message(e))).finally(() => setJoining(false)) }, []) // eslint-disable-line
-  const leave = (why?: string) => { if (!as) saved.set(TOKEN, null); if (why) demo.clear(); setNote(why ?? null); setToken(null); go('/') }
+  const leave = (why?: string) => { if (token && !why) void ringElsewhere(token).catch(() => {}); if (!as) saved.set(TOKEN, null); if (why) demo.clear(); setNote(why ?? null); setToken(null); go('/') }
   if (joining) return <div className="mx-auto max-w-md p-6"><Loading /></div>
   if (!token) return <StartPage note={note} enter={p => { go('/'); enter(p.token) }} />
   return <><SignedIn key={token} token={token} leave={leave} />{!as && <PassPhone token={token} enter={t => { go('/'); enter(t) }} />}</>

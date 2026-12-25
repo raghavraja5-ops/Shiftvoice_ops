@@ -27,7 +27,9 @@ RULES = {
     "paid_leaves": 1,         # absences a month that don't reduce pay
     "check_at": 18,           # hour of the evening check
     "auto": True,             # start calling as soon as someone can't come
+    "quiet": True,            # no calls at night, unless the shift starts early the next morning
 }
+QUIET = (22, 7)  # the hours of the night when calls wait
 RING = 60  # seconds a call rings before the next person is tried
 
 # code: name, own name, first and last letter of its script, voice

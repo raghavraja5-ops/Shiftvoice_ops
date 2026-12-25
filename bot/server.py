@@ -8,7 +8,7 @@ import time
 import simple_websocket
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from . import access, engine, speech, view
+from . import access, engine, push, speech, view
 from .config import LANGS, OUTLETS, STATIONS
 from .live import Live
 from .store import bump, db, hashed, new_id, new_session, spend, who
@@ -153,9 +153,15 @@ def do():
     elif kind == "cover":
         engine.find_cover(p, p["ws"], i)
     elif kind == "decide":
-        engine.decide(p, i, d.get("how"), num(d.get("rupees")), d.get("person"))
+        engine.decide(p, i, d.get("how"), num(d.get("rupees")), d.get("person"), d.get("agreed") is True)
     elif kind == "assign":
-        engine.assign(p, i, d.get("person"))
+        engine.pick(p, i, d.get("person"), num(d.get("rupees")), d.get("agreed") is True)
+    elif kind == "come_back":
+        engine.come_back(p, i)
+    elif kind == "call_back":
+        engine.call_back(p, i)
+    elif kind == "check_one":
+        engine.check_one(p, i)
     elif kind == "shift":
         engine.set_shift(p, d)
     elif kind == "check_team":
@@ -281,6 +287,7 @@ def team():
             db().run("update people set active=0 where id=?", x["id"])
             db().run("delete from sessions where person=?", x["id"])
             engine.log(p["ws"], x["outlet"], p, f"Removed {x['name']}")
+            engine.leave_team(p["ws"], x["id"])
             bump(p["ws"])
         return jsonify(ok=True)
     if d.get("link"):  # a fresh sign-in link for someone already on the team
@@ -329,6 +336,22 @@ def set_lang():
     return jsonify(ok=True)
 
 
+@app.get("/api/push")
+def push_key():
+    me()
+    return jsonify(key=push.keys()[1])
+
+
+@app.post("/api/push")
+def push_phone():
+    p, d = me(), body()
+    if d.get("off"):
+        push.drop(p, d["off"])
+    elif not push.add(p, d):
+        raise Bad("This browser's notifications can't be used.")
+    return jsonify(ok=True)
+
+
 # ---------- pages ----------
 
 @app.get("/healthz")
@@ -355,7 +378,7 @@ def page(p="index.html"):
 # ---------- the clock ----------
 
 KEEP_DAYS = 7
-TABLES = ("people", "sessions", "invites", "shifts", "covers", "calls", "ledger", "notes", "payruns", "log")
+TABLES = ("push", "people", "sessions", "invites", "shifts", "covers", "calls", "ledger", "notes", "payruns", "log")
 
 
 def clean():
@@ -371,8 +394,9 @@ def clock():
     while True:
         time.sleep(2)
         try:
-            for w in db().rows("select id from ws where seen>?", time.time() - 7200):
+            for w in db().rows("select id from ws where seen>? or id in (select ws from push)", time.time() - 7200):
                 engine.tick(w["id"])
+            push.again()
             if n % 1800 == 0:
                 clean()
             n += 1
@@ -381,6 +405,7 @@ def clock():
 
 
 def start():
+    push.start()
     threading.Thread(target=clock, daemon=True).start()
     return app
 

@@ -6,6 +6,7 @@ import { useAction } from '@/lib/live'
 import { useLead } from '@/lib/session'
 import type { LeadState } from '@/lib/types'
 import { Badge, Button, Empty, inputClass, notify, Panel, Problem, Section } from '@/ui/base'
+import { Alerts } from '@/ui/alerts'
 import { CoverCard, CoveredRow } from './cover'
 import { CallSheet } from './calls'
 
@@ -17,6 +18,7 @@ export function HomePage() {
   const check = () => a.run('check', async () => { const r = await s.act('check_team'); notify(r.n ? `Calling ${plural(r.n, 'person', 'people')}` : 'Everyone has confirmed') })
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:gap-10">
+      <Alerts lang="en-IN" />
       <Panel className="relative">
         <div aria-hidden className={cn('glow absolute -top-1/2 right-0 h-[200%] w-2/3 transition-opacity duration-700', gap > 0 && 'opacity-0')} />
         <div className="relative grid gap-6 p-6 lg:flex lg:items-end lg:justify-between lg:p-8">
@@ -31,8 +33,8 @@ export function HomePage() {
       </Panel>
 
       {open.length > 0 && <Section title="Finding cover">{open.map(c => <CoverCard key={c.id} c={c} />)}</Section>}
-      {(d.advances.length > 0 || d.notes.length > 0) && <Section title="Waiting for you"><Panel>
-        {d.advances.map(x => <Advance key={x.id} x={x} />)}{d.notes.map(x => <Question key={x.id} x={x} />)}</Panel></Section>}
+      {(d.unreached.length > 0 || d.advances.length > 0 || d.notes.length > 0) && <Section title="Waiting for you"><Panel>
+        {d.unreached.map(x => <Unreached key={x.id} x={x} />)}{d.advances.map(x => <Advance key={x.id} x={x} />)}{d.notes.map(x => <Question key={x.id} x={x} />)}</Panel></Section>}
 
       <Section title="Last 30 days">
         <Panel className="grid grid-cols-2 lg:grid-cols-4">{[['Missing shifts covered', sum.covered], ['Shifts left empty', sum.empty], ['Extra pay', rupees(sum.extra)], ['Days off given', sum.days]].map(([k, v], i) =>
@@ -48,6 +50,12 @@ export function HomePage() {
   )
 }
 
+function Unreached({ x }: { x: LeadState['unreached'][number] }) {
+  const { s } = useLead(), a = useAction()
+  const go = (kind: string, body: object = {}) => a.run(kind, () => s.act(kind, { id: x.id, ...body }))
+  return <div className="grid gap-3 border-t border-line px-5 py-4 first:border-0 sm:flex sm:items-center lg:px-6"><div className="flex-1"><p className="font-medium">{x.name_of} hasn’t said if they’re coming</p><p className="text-sm text-ink-2">{x.name}, {x.label}, {x.time}. Called twice.</p><Problem>{a.error}</Problem></div>
+    <div className="flex flex-wrap gap-2"><Button size="sm" look="primary" busy={a.busy === 'cannot'} onClick={() => go('cannot', { reason: 'Couldn’t be reached' })}>Find cover</Button><Button size="sm" busy={a.busy === 'check_one'} onClick={() => go('check_one')}>Call again</Button><Button size="sm" busy={a.busy === 'confirm'} onClick={() => go('confirm')}>They’re coming</Button></div></div>
+}
 function Advance({ x }: { x: LeadState['advances'][number] }) {
   const { s } = useLead(), a = useAction()
   const go = (yes: boolean) => a.run(String(yes), () => s.act('settle', { id: x.id, yes }))

@@ -37,8 +37,19 @@ def state(p, outlet, start=None):
 
 def mine(p):
     ws = p["ws"]
-    return {"shifts": [shift(s) for s in engine.shifts(ws, iso(), iso(8), who=p["id"])], "hisaab": engine.hisaab(ws, [p])[p["id"]],
+    return {"shifts": [{**shift(s), **({"back": engine.can_return(s) is not None} if s["state"] == "absent" and engine.ends(s) > engine.now() else {})} for s in engine.shifts(ws, iso(), iso(8), who=p["id"])], "missed": missed(p), "hisaab": engine.hisaab(ws, [p])[p["id"]],
             "notes": [{k: n[k] for k in ("id", "text", "at", "reply", "replied_by")} for n in db().rows("select * from notes where ws=? and person=? order by at desc limit 5", ws, p["id"])]}
+
+
+def missed(p):
+    """Shifts this person was called about and can still take, if they ring back."""
+    out = []
+    for c in db().rows("select * from covers where ws=? and outlet=? and state in ('calling','manager') order by at desc", p["ws"], p["outlet"]):
+        x = next((x for x in js(c["people"], []) if x["id"] == p["id"]), None)
+        s = engine.shift(c["ws"], c["shift"])
+        if x and x["state"] in ("no_answer", "later", "no") and not x.get("firm") and not s["person"] and engine.ends(s) > engine.now() and not engine.working(p, s):
+            out.append({"id": c["id"], "shift": shift(s)})
+    return out
 
 
 def cover(c, names):
@@ -48,7 +59,7 @@ def cover(c, names):
     if deal and deal.get("day"):
         deal["label"] = engine.day_name(deal["day"])
     return {"id": c["id"], "state": c["state"], "cap": c["cap"], "at": c["at"], "done_at": c["done_at"], "by": names.get(c["person"]), "deal": deal, "shift": shift(s, names),
-            "people": js(c["people"], []), "call": call(live, True) if live else None}
+            "people": js(c["people"], []), "asleep": c["state"] == "calling" and engine.sleeping(c["ws"], s), "call": call(live, True) if live else None}
 
 
 def lead(p, outlet, start):
@@ -80,13 +91,14 @@ def lead(p, outlet, start):
         "people": [{"id": x["id"], "name": x["name"], "role": x["role"], "role_name": access.ROLES[x["role"]], "outlet": x["outlet"], "outlet_name": OUTLETS.get(x["outlet"], "All outlets"), "lang": LANGS[x["lang"]][0], "skills": js(x["skills"], []),
                     "can": x["id"] != p["id"] and access.can_manage(p, x["role"], x["outlet"])} for x in team],
         "covers": [cover(c, names) for c in d.rows(f"select * from covers where ws=? and outlet in ({q}) and state in ('calling','manager','covered') order by state='manager' desc, state='calling' desc, at desc limit 12", ws, *here)],
+        "unreached": [{**shift(s), "name_of": names.get(s["person"])} for s in engine.unreached(ws, here)],
         "advances": [{"id": x["id"], "person": names.get(x["person"]), "amount": x["amount"], "at": x["at"]} for x in d.rows(f"select * from ledger where ws=? and outlet in ({q}) and state='pending' order by at", ws, *here)],
         "notes": [{"id": x["id"], "person": names.get(x["person"]), "text": x["text"], "at": x["at"]} for x in d.rows(f"select * from notes where ws=? and outlet in ({q}) and replied_at is null order by at", ws, *here)],
-        "calls": [call(c) for c in d.rows(f"select * from calls where ws=? and outlet in ({q}) and kind!='talk' order by at desc limit 40", ws, *here)],
+        "calls": [call(c) for c in d.rows(f"select * from calls where ws=? and outlet in ({q}) and kind!='talk' and state!='queued' order by at desc limit 40", ws, *here)],
         "pay": [{"id": x["id"], "name": x["name"], "outlet_name": OUTLETS[x["outlet"]], "role": x["role"], **his[x["id"]]} for x in paid],
         "month": {"id": m, "name": f"{engine.today():%B}", "approved": {x["outlet"]: {"by": x["by"], "at": x["at"], "total": x["total"]} for x in d.rows("select * from payruns where ws=? and month=?", ws, m)}},
         "stats": [{"outlet": OUTLETS[o], **month(ws, o)} for o in here],
-        "limits": {k: r[k] for k in ("max_extra", "min_rest", "no_off", "max_covers", "paid_leaves", "check_at", "auto")},
+        "limits": {k: r[k] for k in ("max_extra", "min_rest", "no_off", "max_covers", "paid_leaves", "check_at", "auto", "quiet")},
         "matrix": access.matrix(), "roles": access.ROLES, "may_add": [k for k in access.ROLES if access.can_manage(p, k, p["outlet"] or next(iter(OUTLETS)))],
         "log": [{"id": x["id"], "at": x["at"], "who": x["person"], "what": x["what"], "ok": bool(x["allowed"])} for x in d.rows("select * from log where ws=? order by id desc limit 100", ws) if x["outlet"] in here or (x["outlet"] is None and p["outlet"] is None)][:40],
     }

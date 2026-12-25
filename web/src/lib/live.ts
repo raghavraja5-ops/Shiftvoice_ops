@@ -13,12 +13,13 @@ export class LiveStore<T extends object> {
   private timer = 0
   private busy = false
   private last = ''
+  private asleep = 0
   constructor(private path: (now: T | null) => string, private token: string | null = null, private every = 1500) {}
 
   get = () => this.snap
   subscribe = (f: () => void) => {
     this.subs.add(f)
-    if (this.subs.size === 1) { this.load(); this.timer = window.setInterval(() => { if (!document.hidden) this.load() }, this.every); document.addEventListener('visibilitychange', this.wake) }
+    if (this.subs.size === 1) { this.load(); this.timer = window.setInterval(() => { if (!document.hidden || ++this.asleep % 4 === 0) this.load() }, this.every); document.addEventListener('visibilitychange', this.wake) }
     return () => { this.subs.delete(f); if (!this.subs.size) { clearInterval(this.timer); document.removeEventListener('visibilitychange', this.wake) } }
   }
   private wake = () => { if (!document.hidden) this.load() }
