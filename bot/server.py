@@ -373,7 +373,7 @@ def squeeze(p, r):
     r.headers["Content-Encoding"] = "gzip"
 
 
-PAGES = ("demo", "schedule", "pay", "calls", "team", "limits")
+PAGES = ("demo", "intro", "schedule", "pay", "calls", "team", "limits")
 
 
 @app.get("/")

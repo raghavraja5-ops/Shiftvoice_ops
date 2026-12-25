@@ -420,6 +420,8 @@ class Notices(Base):
 class Pages(Base):
     def test_text_goes_out_compressed_and_comes_back_whole(self):
         import gzip
+        for x in server.PAGES:  # each page opens by its own address, not only from inside the app
+            self.assertEqual(self.web.get("/" + x).status_code, 200, x)
         plain = self.web.get("/schedule")
         small = self.web.get("/schedule", headers={"Accept-Encoding": "gzip"})
         self.assertNotIn("Content-Encoding", plain.headers)
