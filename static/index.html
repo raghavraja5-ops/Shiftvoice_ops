@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShiftVoice OS · Spice Courtyard</title>
+<style>
+  :root { --bg:#14110f; --panel:#1f1a17; --panel2:#28211d; --ink:#f6efe6; --muted:#b9aa9c; --accent:#f0a23a; --red:#e5533d; --green:#4caf7d; --amber:#e0b341; --line:#3a302a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Tamil", "Noto Sans Kannada", "Noto Sans Devanagari", sans-serif; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 22px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { margin:0; font-size:20px; letter-spacing:.2px; }
+  header h1 span { color:var(--accent); }
+  header .sub { color:var(--muted); font-size:12px; }
+  .strip { display:grid; grid-template-columns:repeat(5, 1fr); gap:12px; padding:14px 22px; }
+  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 14px; }
+  .kpi .l { color:var(--muted); font-size:12px; }
+  .kpi .v { font-size:24px; font-weight:700; margin-top:2px; }
+  .kpi.saved .v { color:var(--accent); }
+  main { display:grid; grid-template-columns: 340px minmax(0, 1fr); gap:14px; padding:0 22px 22px; }
+  .card { overflow-x:auto; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+  .card h2 { margin:0 0 8px; font-size:15px; }
+  .card h2 small { color:var(--muted); font-weight:400; margin-left:6px; }
+  button { background:var(--accent); color:#1a120a; border:0; border-radius:9px; padding:8px 12px; font-weight:600; cursor:pointer; margin:3px 4px 3px 0; }
+  button.secondary { background:var(--panel2); color:var(--ink); border:1px solid var(--line); }
+  button.rec { background:var(--red); color:white; }
+  button:disabled { opacity:.5; cursor:wait; }
+  textarea { width:100%; background:var(--panel2); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:8px; font:inherit; resize:vertical; }
+  .muted { color:var(--muted); }
+  .out { background:var(--panel2); border-radius:8px; padding:8px 10px; margin-top:8px; white-space:pre-wrap; min-height:20px; }
+  table { border-collapse:collapse; width:100%; font-size:12px; }
+  th, td { border:1px solid var(--line); padding:4px 6px; text-align:center; }
+  th { color:var(--muted); font-weight:500; background:var(--panel2); }
+  td.name { text-align:left; white-space:nowrap; }
+  .s-free { background:#1f3b2d; color:#9fe3bd; }
+  .s-booked { background:#3b2320; color:#f2a99c; }
+  .s-held_walkin { background:#3b3420; color:#ecd58a; }
+  .s-blocked { background:#2c2c2c; color:#999; }
+  .s-occupied { background:#23303b; color:#9cc4f2; }
+  td.changed { outline:2px solid var(--accent); outline-offset:-2px; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:600; }
+  .p-86 { background:var(--red); color:white; }
+  .p-low_below_par, .p-low { background:var(--amber); color:#1a120a; }
+  .p-ok { background:#1f3b2d; color:#9fe3bd; }
+  .badge { background:#3b2320; border-left:4px solid var(--red); padding:6px 10px; border-radius:6px; margin:4px 0; }
+  .badge.soft { background:#3b3420; border-left-color:var(--amber); }
+  .draft { background:var(--panel2); border-radius:8px; padding:8px 10px; margin:6px 0; }
+  .draft .meta { color:var(--muted); font-size:12px; }
+  .cols { display:grid; grid-template-columns:minmax(0, 1fr); gap:0; }
+  .cols.two { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; }
+  @media (max-width: 1300px) { .cols.two { grid-template-columns:minmax(0, 1fr); } }
+  @media (max-width: 900px) {
+    header, .strip, main { padding-left:12px; padding-right:12px; }
+    .strip { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+    main { grid-template-columns:minmax(0, 1fr); }
+    .fc-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+    .kpi .v { font-size:20px; }
+  }
+  .tag { font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:6px; padding:1px 6px; }
+  audio { width:100%; margin-top:8px; }
+  .status-line { font-size:12px; color:var(--muted); }
+  .banner { display:none; background:#1f3b2d; border:1px solid #4caf7d; color:#d9ffe9; border-radius:10px; padding:10px 12px; margin-top:10px; font-weight:600; }
+  .banner.show { display:block; }
+  .fc-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; margin-top:8px; }
+  .fc-grid div { background:var(--panel2); border-radius:8px; padding:8px; }
+  .fc-grid .l { color:var(--muted); font-size:11px; }
+  .fc-grid .v { font-size:18px; font-weight:700; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Shift<span>Voice</span> OS <span class="tag">Track #5 · Stop Procrastinating</span></h1>
+    <div class="sub">Spice Courtyard — Indiranagar &amp; Koramangala (fictional) · Live Kitchen &amp; Floor Ops · dummy POS data</div>
+  </div>
+  <div class="status-line" id="health">checking…</div>
+</header>
+
+<section class="strip">
+  <div class="kpi saved"><div class="l">Procrastination Tax Saved Tonight</div><div class="v" id="k-saved">₹0</div></div>
+  <div class="kpi"><div class="l">Sarvam Voice Cost (measured usage × published rates)</div><div class="v" id="k-cost">₹0.00</div></div>
+  <div class="kpi"><div class="l">Latency p50 / p95</div><div class="v" id="k-lat">– / –</div></div>
+  <div class="kpi"><div class="l">Loop 1 last run</div><div class="v" id="k-l1">–</div></div>
+  <div class="kpi"><div class="l">Guardrail violations</div><div class="v" id="k-viol">0</div></div>
+</section>
+
+<main>
+  <div>
+    <div class="card">
+      <h2>Loop 1 · Ops voice note <small>saaras:v4 → sarvam-105b → state</small></h2>
+      <div class="muted">Manager voice note (browser mic). Telegram is the other input when a bot token is configured. FreshCrate morning check is live on this loop.</div>
+      <div class="fc-grid" id="fc-grid">
+        <div><div class="l">Ordered</div><div class="v" id="fc-ordered">30</div></div>
+        <div><div class="l">Received</div><div class="v" id="fc-received">20</div></div>
+        <div><div class="l">Damaged</div><div class="v" id="fc-damaged">2</div></div>
+        <div><div class="l">Variance</div><div class="v" id="fc-var">₹6,600</div></div>
+      </div>
+      <div style="margin-top:8px">
+        <button id="l1-rec">● Record voice note</button>
+        <button class="secondary" id="l1-fixture">Play demo note (fixture)</button>
+        <button id="l1-correct">1-click: Do nahi, ek damaged hai</button>
+      </div>
+      <textarea id="l1-text" rows="2" placeholder="Or type the note: Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai. Correction: Do nahi, ek damaged hai"></textarea>
+      <button class="secondary" id="l1-send-text">Send text note</button>
+      <div class="banner" id="l1-banner"></div>
+      <div class="out" id="l1-out">Waiting for a voice note. FreshCrate morning check is seeded at 30 ordered / 20 received / 2 damaged / ₹6,600.</div>
+    </div>
+
+    <div class="card">
+      <h2>Loop 3 · Founder spoken brief <small>→ sarvam-105b-conversations → bulbul:v4-flash</small></h2>
+      <div>
+        <button id="l3-rec">● Ask by voice</button>
+        <button class="secondary" id="l3-fixture">Play Tamil/English question (fixture)</button>
+      </div>
+      <textarea id="l3-text" rows="2" placeholder="Or type: How's tonight looking?"></textarea>
+      <button class="secondary" id="l3-send-text">Ask as text</button>
+      <div class="out" id="l3-out">Ask “How's tonight looking?”</div>
+      <audio id="l3-audio" controls></audio>
+    </div>
+
+    <div class="card">
+      <h2>Demo controls</h2>
+      <button class="secondary" id="reset">Reset to seed state</button>
+      <div class="status-line" id="pos"></div>
+      <div class="status-line" id="tg"></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="cols" id="boards"></div>
+    <div class="card">
+      <h2>Kitchen stock vs dummy POS <small>Indiranagar POS feed</small></h2>
+      <table id="stock"></table>
+    </div>
+    <div class="cols two">
+      <div class="card"><h2>Variance alerts</h2><div id="variance" class="muted">None yet.</div></div>
+      <div class="card"><h2>Supplier restock drafts <small>drafts only, manager taps send</small></h2><div id="drafts" class="muted">None yet.</div><h2 style="margin-top:12px">FreshCrate dispute drafts <small>Tamil / Hindi, not sent</small></h2><div id="disputes" class="muted">Seeded with the morning check.</div></div>
+    </div>
+    <div class="card"><h2>Recent ops events</h2><div id="events" class="muted">No events yet.</div></div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SLOTS_SHOW = null;
+let lastChanged = new Set();
+const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
+const fmt = (x) => x == null ? "–" : (Number.isInteger(x) ? x : Number(x).toLocaleString("en-IN"));
+const ms = (x) => x == null ? "–" : (x / 1000).toFixed(2) + "s";
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+
+function render(s) {
+  const m = s.metrics;
+  $("k-saved").textContent = inr(m.procrastination_tax_saved_inr);
+  $("k-cost").textContent = "₹" + Number(m.sarvam_voice_cost_inr || 0).toFixed(2);
+  $("k-lat").textContent = ms(m.p50_latency_ms) + " / " + ms(m.p95_latency_ms);
+  $("k-viol").textContent = m.guardrail_violations;
+  const l1t = (s.telemetry || []).find(t => t.loop === "loop1");
+  if (l1t && $("k-l1").textContent === "–") $("k-l1").textContent = ms(l1t.total_ms) + (l1t.total_ms < 3000 ? " ✓ <3s" : " (>3s)");
+  const slots = s.meta.slot_grid;
+  $("boards").innerHTML = s.outlets.map(o => {
+    const ts = s.tables.filter(t => t.outlet_id === o.outlet_id);
+    return '<div class="card"><h2>' + o.name + ' <small>manager ' + o.manager_name + '</small></h2><table><tr><th>Table</th><th>Zone</th><th>Seats</th>' +
+      slots.map(x => '<th>' + x + '</th>').join("") + '</tr>' +
+      ts.map(t => '<tr><td class="name">' + t.table_id + '</td><td>' + t.zone + '</td><td>' + t.capacity + '</td>' +
+        slots.map(x => { const st = t.slots[x]; const ch = lastChanged.has(t.table_id + "@" + x) ? " changed" : ""; return '<td class="s-' + st + ch + '" title="' + st + '">' + (st === "free" ? "free" : st === "held_walkin" ? "walk-in" : st) + '</td>'; }).join("") + '</tr>').join("") +
+      '</table></div>';
+  }).join("");
+  $("stock").innerHTML = '<tr><th>Item</th><th>Unit</th><th>Par</th><th>POS sold</th><th>POS expected left</th><th>Physical count</th><th>Status</th></tr>' +
+    s.menu_stock.map(i => '<tr><td class="name">' + i.name + '</td><td>' + i.unit + '</td><td>' + fmt(i.par_level) + '</td><td>' + fmt(i.pos_sold) + '</td><td>' + fmt(i.pos_expected_remaining) + '</td><td>' + fmt(i.physical_count) + '</td><td><span class="pill p-' + i.status + '">' + (i.status === "86" ? "86'd" : i.status.replace("_", " ")) + '</span></td></tr>').join("");
+  $("variance").innerHTML = s.variance_alerts.length ? s.variance_alerts.map(a => '<div class="badge' + (a.counted_in_saved ? "" : " soft") + '">' + a.badge + ' · ₹' + Number(a.variance_value_inr).toLocaleString("en-IN") + (a.counted_in_saved ? " counted as saved" : " (not in saved counter)") + '</div>').join("") : '<span class="muted">None yet.</span>';
+  $("drafts").innerHTML = s.restock_drafts.length ? s.restock_drafts.map(d => '<div class="draft"><div class="meta">' + d.supplier_name + ' · ' + d.language + ' · ' + d.channel + ' · ' + d.status.replace(/_/g, " ") + '</div>' + d.draft_text + '</div>').join("") : '<span class="muted">None yet.</span>';
+  const fc = (s.freshcrate && s.freshcrate.check) || {};
+  $("fc-ordered").textContent = fc.ordered == null ? "–" : fc.ordered;
+  $("fc-received").textContent = fc.received == null ? "–" : fc.received;
+  $("fc-damaged").textContent = fc.damaged == null ? "–" : fc.damaged;
+  $("fc-var").textContent = fc.variance_inr == null ? "–" : inr(fc.variance_inr);
+  const disputes = (s.freshcrate && s.freshcrate.dispute_drafts) || [];
+  $("disputes").innerHTML = disputes.length ? disputes.map(d => '<div class="draft"><div class="meta">' + (fc.supplier_name || "FreshCrate") + ' · ' + d.language + ' · ' + d.channel + ' · ' + d.status.replace(/_/g, " ") + '</div>' + d.draft_text + '</div>').join("") : '<span class="muted">None yet.</span>';
+  $("events").innerHTML = s.events.length ? s.events.map(e => {
+    let extra = "";
+    try { const sum = JSON.parse(e.summary || "{}"); if (sum.audit) extra = " · " + sum.audit; } catch (err) {}
+    return '<div style="margin:3px 0"><span class="tag">' + e.loop + ' · ' + e.source + '</span> ' + (e.transcript || "") + extra + ' <span class="muted">' + e.created_at + '</span></div>';
+  }).join("") : '<span class="muted">No events yet.</span>';
+  const f = s.pos_feed;
+  $("pos").textContent = f.last_event ? ("Dummy POS feed: " + f.events + " events, last " + f.last_event.kind + " at " + f.last_event.at) : "Dummy POS feed idle";
+}
+
+async function refresh() { try { render(await api("/api/state")); } catch (e) {} }
+
+async function health() {
+  try {
+    const h = await api("/api/health");
+    $("health").textContent = "Sarvam key: " + (h.sarvam_key_present ? "loaded" : "missing") + " · " + h.models.stt + " · " + h.models.llm_extract + " / " + h.models.llm_brief + " · " + h.models.tts;
+    $("tg").textContent = "Telegram: " + (h.telegram.enabled ? "connected as @" + h.telegram.bot_username : "disabled (" + h.telegram.reason + ") — browser mic is the working path");
+  } catch (e) { $("health").textContent = "server unreachable"; }
+}
+
+function setBusy(b) { document.querySelectorAll("button").forEach(x => x.disabled = b); }
+
+async function loop1(payload, label) {
+  setBusy(true); $("l1-out").textContent = label || "Processing…";
+  try {
+    const r = await api("/api/loop1", payload);
+    lastChanged = new Set(r.table_changes.filter(c => c.from !== c.to).map(c => c.table_id + "@" + c.slot));
+    const t = r.timing;
+    $("k-l1").textContent = ms(t.total_ms) + (t.under_3s ? " ✓ <3s" : " (>3s)");
+    const lines = ["Transcript: " + r.transcript + (r.language_detected ? "  [" + r.language_detected + "]" : "")];
+    if (r.correction) {
+      $("l1-banner").textContent = r.correction.title + ": " + r.correction.text;
+      $("l1-banner").classList.add("show");
+      lines.push(r.correction.text);
+      if (r.audit) lines.push("Audit: " + r.audit);
+      (r.dispute_drafts || []).forEach(d => lines.push("Dispute draft (" + d.language + "): " + d.draft_text));
+    } else {
+      r.applied.forEach(a => lines.push(a.kind === "table_status"
+        ? "Tables: " + a.outlet_id + " " + (a.zone || "") + " " + a.slot + " → " + a.tables.join(", ") + " = " + a.status + (a.changed.length ? " (changed " + a.changed.join(", ") + ")" : " (already so)")
+        : "Stock: " + a.name + " → physical " + fmt(a.physical_count) + " " + a.unit + " (" + a.status + ")"));
+    }
+    r.variance_alerts.forEach(v => lines.push("Variance: " + v.badge + " · ₹" + v.variance_value_inr));
+    r.restock_drafts.forEach(d => lines.push("Restock draft: " + d.supplier_name + " (" + d.language + ")"));
+    if (r.rejected.length) lines.push("Rejected: " + JSON.stringify(r.rejected));
+    lines.push("Timing: STT " + ms(t.stt_ms) + " · LLM " + ms(t.llm_ms) + " · total " + ms(t.total_ms) + " · est. cost ₹" + r.cost_inr);
+    $("l1-out").textContent = lines.join("\n");
+    render(r.state);
+  } catch (e) { $("l1-out").textContent = "Error: " + e.message; }
+  setBusy(false);
+}
+
+async function loop3(payload, label) {
+  setBusy(true); $("l3-out").textContent = label || "Preparing brief…";
+  try {
+    const r = await api("/api/loop3", payload);
+    const t = r.timing;
+    $("l3-out").textContent = "Question: " + r.question + "  [" + r.language + "]\n\n" + r.brief_text +
+      "\n\nTiming: STT " + ms(t.stt_ms) + " · LLM " + ms(t.llm_ms) + " · TTS " + ms(t.tts_ms) + " · total " + ms(t.total_ms) +
+      " · " + r.tts.model + " / " + r.tts.speaker + " · est. cost ₹" + r.cost_inr;
+    const a = $("l3-audio");
+    a.src = "data:audio/wav;base64," + r.audio_base64;
+    a.play().catch(() => {});
+    render(r.state);
+  } catch (e) { $("l3-out").textContent = "Error: " + e.message; }
+  setBusy(false);
+}
+
+function postJSON(obj) { return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) }; }
+function postBlob(blob, name, extra) {
+  const fd = new FormData();
+  fd.append("audio", blob, name);
+  fd.append("source", "browser_mic");
+  Object.entries(extra || {}).forEach(([k, v]) => fd.append(k, v));
+  return { method: "POST", body: fd };
+}
+
+async function record(btn, onDone) {
+  if (!navigator.mediaDevices || !window.MediaRecorder) { alert("Mic recording needs a browser with MediaRecorder on localhost."); return; }
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  const chunks = [];
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  const orig = btn.textContent;
+  rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); btn.textContent = orig; btn.classList.remove("rec"); onDone(new Blob(chunks, { type: rec.mimeType || "audio/webm" })); };
+  rec.start();
+  btn.textContent = "■ Stop & send"; btn.classList.add("rec");
+  btn.onclick = () => rec.stop();
+  setTimeout(() => { if (rec.state === "recording") rec.stop(); }, 28000);
+}
+
+function micButton(id, handler) {
+  const btn = $(id);
+  const start = async () => {
+    try { await record(btn, blob => { btn.onclick = start; handler(blob); }); }
+    catch (e) { alert("Mic error: " + e.message); }
+  };
+  btn.onclick = start;
+}
+micButton("l1-rec", blob => loop1(postBlob(blob, "note.webm"), "Transcribing voice note\u2026"));
+micButton("l3-rec", blob => loop3(postBlob(blob, "question.webm"), "Listening\u2026"));
+
+async function fixture(name) { const r = await fetch("/fixtures/" + name); return await r.blob(); }
+$("l1-fixture").onclick = async () => loop1(postBlob(await fixture("loop1_demo_browser.webm"), "note.webm"), "Sending demo voice note…");
+$("l3-fixture").onclick = async () => loop3(postBlob(await fixture("loop3_question_browser.webm"), "question.webm"), "Sending demo question…");
+$("l1-send-text").onclick = () => loop1(postJSON({ transcript: $("l1-text").value || "Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai.", source: "text" }));
+$("l1-correct").onclick = () => loop1(postJSON({ transcript: "Do nahi, ek damaged hai", source: "demo_correction" }), "Applying FreshCrate voice correction…");
+$("l3-send-text").onclick = () => loop3(postJSON({ question: $("l3-text").value || "How's tonight looking?", source: "text" }));
+$("reset").onclick = async () => { lastChanged = new Set(); render(await api("/api/reset", { method: "POST" })); $("l1-out").textContent = "Waiting for a voice note. FreshCrate morning check is seeded at 30 ordered / 20 received / 2 damaged / ₹6,600."; $("l1-banner").classList.remove("show"); $("l1-banner").textContent = ""; $("k-l1").textContent = "–"; };
+
+health(); refresh(); setInterval(refresh, 4000);
+</script>
+</body>
+</html>

@@ -1,0 +1,777 @@
+{
+  "meta": {
+    "brand": "Spice Courtyard",
+    "description": "Fictional 2-outlet Bengaluru brand. 100% dummy demo data for the ShiftVoice OS hackathon entry.",
+    "service_date": "2026-12-26",
+    "slot_grid": [
+      "19:00",
+      "19:15",
+      "19:30",
+      "20:00",
+      "20:30",
+      "21:00",
+      "21:15",
+      "21:30",
+      "22:00",
+      "22:30"
+    ],
+    "slot_duration_minutes": 90,
+    "status_legend": {
+      "free": "available to book",
+      "booked": "confirmed reservation",
+      "held_walkin": "held for walk-ins",
+      "blocked": "not bookable (private/maintenance)",
+      "occupied": "seated"
+    },
+    "currency": "INR"
+  },
+  "outlets": [
+    {
+      "outlet_id": "indiranagar",
+      "name": "Spice Courtyard — Indiranagar",
+      "neighborhood": "Indiranagar, Bengaluru",
+      "address_fictional": "12th Main, HAL 2nd Stage, Indiranagar, Bengaluru 560038 (fictional)",
+      "phone_fictional": "+91 80 4000 1101",
+      "manager": {
+        "name": "Karthik R",
+        "role": "Outlet Manager",
+        "preferred_language": "ta-IN"
+      },
+      "peak_hours": [
+        "19:30",
+        "21:30"
+      ],
+      "zones": [
+        "rooftop",
+        "indoor"
+      ],
+      "group_zone": "rooftop",
+      "avg_spend_per_head_inr": 1200
+    },
+    {
+      "outlet_id": "koramangala",
+      "name": "Spice Courtyard — Koramangala",
+      "neighborhood": "Koramangala, Bengaluru",
+      "address_fictional": "5th Block, 80 Feet Road, Koramangala, Bengaluru 560095 (fictional)",
+      "phone_fictional": "+91 80 4000 1102",
+      "manager": {
+        "name": "Divya S",
+        "role": "Outlet Manager",
+        "preferred_language": "kn-IN"
+      },
+      "peak_hours": [
+        "19:30",
+        "21:30"
+      ],
+      "zones": [
+        "rooftop",
+        "indoor"
+      ],
+      "group_zone": "rooftop",
+      "avg_spend_per_head_inr": 1200,
+      "distance_from_indiranagar_km": 4.5
+    }
+  ],
+  "tables": [
+    {
+      "table_id": "IND-R1",
+      "outlet_id": "indiranagar",
+      "zone": "rooftop",
+      "capacity": 2,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "booked",
+        "20:00": "booked",
+        "20:30": "booked",
+        "21:00": "booked",
+        "21:15": "free",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "IND-R2",
+      "outlet_id": "indiranagar",
+      "zone": "rooftop",
+      "capacity": 4,
+      "slots": {
+        "19:00": "booked",
+        "19:15": "booked",
+        "19:30": "free",
+        "20:00": "booked",
+        "20:30": "booked",
+        "21:00": "free",
+        "21:15": "free",
+        "21:30": "booked",
+        "22:00": "booked",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "IND-R3",
+      "outlet_id": "indiranagar",
+      "zone": "rooftop",
+      "capacity": 4,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "booked",
+        "20:00": "booked",
+        "20:30": "booked",
+        "21:00": "booked",
+        "21:15": "free",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "IND-R4",
+      "outlet_id": "indiranagar",
+      "zone": "rooftop",
+      "capacity": 6,
+      "slots": {
+        "19:00": "booked",
+        "19:15": "booked",
+        "19:30": "booked",
+        "20:00": "booked",
+        "20:30": "booked",
+        "21:00": "free",
+        "21:15": "free",
+        "21:30": "booked",
+        "22:00": "booked",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "IND-R5",
+      "outlet_id": "indiranagar",
+      "zone": "rooftop",
+      "capacity": 6,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "booked",
+        "20:00": "booked",
+        "20:30": "booked",
+        "21:00": "booked",
+        "21:15": "booked",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "IND-R6",
+      "outlet_id": "indiranagar",
+      "zone": "rooftop",
+      "capacity": 8,
+      "slots": {
+        "19:00": "booked",
+        "19:15": "booked",
+        "19:30": "held_walkin",
+        "20:00": "booked",
+        "20:30": "booked",
+        "21:00": "booked",
+        "21:15": "free",
+        "21:30": "free",
+        "22:00": "booked",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "IND-I1",
+      "outlet_id": "indiranagar",
+      "zone": "indoor",
+      "capacity": 2,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "free",
+        "20:00": "booked",
+        "20:30": "booked",
+        "21:00": "free",
+        "21:15": "free",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "IND-I2",
+      "outlet_id": "indiranagar",
+      "zone": "indoor",
+      "capacity": 4,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "booked",
+        "20:00": "booked",
+        "20:30": "booked",
+        "21:00": "booked",
+        "21:15": "free",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "IND-I3",
+      "outlet_id": "indiranagar",
+      "zone": "indoor",
+      "capacity": 4,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "free",
+        "20:00": "booked",
+        "20:30": "booked",
+        "21:00": "free",
+        "21:15": "free",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "IND-I4",
+      "outlet_id": "indiranagar",
+      "zone": "indoor",
+      "capacity": 6,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "booked",
+        "20:00": "blocked",
+        "20:30": "booked",
+        "21:00": "booked",
+        "21:15": "free",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "KOR-R1",
+      "outlet_id": "koramangala",
+      "zone": "rooftop",
+      "capacity": 4,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "free",
+        "20:00": "booked",
+        "20:30": "booked",
+        "21:00": "free",
+        "21:15": "free",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "KOR-R2",
+      "outlet_id": "koramangala",
+      "zone": "rooftop",
+      "capacity": 6,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "free",
+        "20:00": "free",
+        "20:30": "booked",
+        "21:00": "booked",
+        "21:15": "free",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "KOR-R3",
+      "outlet_id": "koramangala",
+      "zone": "rooftop",
+      "capacity": 6,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "booked",
+        "20:00": "free",
+        "20:30": "free",
+        "21:00": "free",
+        "21:15": "free",
+        "21:30": "booked",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "KOR-R4",
+      "outlet_id": "koramangala",
+      "zone": "rooftop",
+      "capacity": 10,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "free",
+        "20:00": "free",
+        "20:30": "free",
+        "21:00": "booked",
+        "21:15": "booked",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "KOR-I1",
+      "outlet_id": "koramangala",
+      "zone": "indoor",
+      "capacity": 2,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "free",
+        "20:00": "free",
+        "20:30": "free",
+        "21:00": "free",
+        "21:15": "free",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "KOR-I2",
+      "outlet_id": "koramangala",
+      "zone": "indoor",
+      "capacity": 4,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "free",
+        "20:00": "booked",
+        "20:30": "booked",
+        "21:00": "free",
+        "21:15": "free",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "KOR-I3",
+      "outlet_id": "koramangala",
+      "zone": "indoor",
+      "capacity": 4,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "free",
+        "20:00": "free",
+        "20:30": "free",
+        "21:00": "free",
+        "21:15": "free",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    },
+    {
+      "table_id": "KOR-I4",
+      "outlet_id": "koramangala",
+      "zone": "indoor",
+      "capacity": 6,
+      "slots": {
+        "19:00": "free",
+        "19:15": "free",
+        "19:30": "free",
+        "20:00": "booked",
+        "20:30": "booked",
+        "21:00": "booked",
+        "21:15": "free",
+        "21:30": "free",
+        "22:00": "free",
+        "22:30": "free"
+      }
+    }
+  ],
+  "menu_stock": [
+    {
+      "item_id": "MB",
+      "name": "Mutton Biryani",
+      "cuisine": "Hyderabadi",
+      "unit": "portions",
+      "opening_stock": 30,
+      "par_level": 10,
+      "physical_count_before": 4,
+      "physical_count_reported": 0,
+      "price_inr": 700,
+      "margin_tier": "high",
+      "status_before": "low",
+      "status_after_loop1": "86",
+      "supplier_id": "SUP-MEAT"
+    },
+    {
+      "item_id": "PT",
+      "name": "Paneer Tikka",
+      "cuisine": "North Indian",
+      "unit": "kg",
+      "opening_stock": 10,
+      "par_level": 6,
+      "physical_count_before": 5,
+      "physical_count_reported": 3,
+      "price_inr": 340,
+      "margin_tier": "high",
+      "status_before": "low",
+      "status_after_loop1": "low_below_par",
+      "supplier_id": "SUP-DAIRY"
+    },
+    {
+      "item_id": "CB",
+      "name": "Chicken Biryani",
+      "cuisine": "Hyderabadi",
+      "unit": "portions",
+      "opening_stock": 45,
+      "par_level": 12,
+      "physical_count_before": 22,
+      "physical_count_reported": 22,
+      "price_inr": 480,
+      "margin_tier": "high",
+      "status_before": "ok",
+      "status_after_loop1": "ok",
+      "supplier_id": "SUP-MEAT"
+    },
+    {
+      "item_id": "BC",
+      "name": "Butter Chicken",
+      "cuisine": "North Indian",
+      "unit": "portions",
+      "opening_stock": 35,
+      "par_level": 10,
+      "physical_count_before": 19,
+      "physical_count_reported": 19,
+      "price_inr": 460,
+      "margin_tier": "high",
+      "status_before": "ok",
+      "status_after_loop1": "ok",
+      "supplier_id": "SUP-MEAT"
+    },
+    {
+      "item_id": "C65",
+      "name": "Chicken 65",
+      "cuisine": "South Indian",
+      "unit": "portions",
+      "opening_stock": 40,
+      "par_level": 10,
+      "physical_count_before": 25,
+      "physical_count_reported": 25,
+      "price_inr": 320,
+      "margin_tier": "medium",
+      "status_before": "ok",
+      "status_after_loop1": "ok",
+      "supplier_id": "SUP-MEAT"
+    },
+    {
+      "item_id": "GBR",
+      "name": "Ghee Roast Mutton",
+      "cuisine": "Mangalorean",
+      "unit": "portions",
+      "opening_stock": 18,
+      "par_level": 6,
+      "physical_count_before": 9,
+      "physical_count_reported": 9,
+      "price_inr": 620,
+      "margin_tier": "high",
+      "status_before": "ok",
+      "status_after_loop1": "ok",
+      "supplier_id": "SUP-MEAT"
+    },
+    {
+      "item_id": "MC",
+      "name": "Meen Kuzhambu",
+      "cuisine": "Tamil",
+      "unit": "portions",
+      "opening_stock": 20,
+      "par_level": 6,
+      "physical_count_before": 11,
+      "physical_count_reported": 11,
+      "price_inr": 520,
+      "margin_tier": "medium",
+      "status_before": "ok",
+      "status_after_loop1": "ok",
+      "supplier_id": "SUP-FISH"
+    },
+    {
+      "item_id": "DM",
+      "name": "Dal Makhani",
+      "cuisine": "North Indian",
+      "unit": "portions",
+      "opening_stock": 30,
+      "par_level": 8,
+      "physical_count_before": 21,
+      "physical_count_reported": 21,
+      "price_inr": 310,
+      "margin_tier": "medium",
+      "status_before": "ok",
+      "status_after_loop1": "ok",
+      "supplier_id": "SUP-VEG"
+    },
+    {
+      "item_id": "MD",
+      "name": "Masala Dosa",
+      "cuisine": "South Indian",
+      "unit": "portions",
+      "opening_stock": 60,
+      "par_level": 15,
+      "physical_count_before": 40,
+      "physical_count_reported": 40,
+      "price_inr": 180,
+      "margin_tier": "low",
+      "status_before": "ok",
+      "status_after_loop1": "ok",
+      "supplier_id": "SUP-VEG"
+    },
+    {
+      "item_id": "FC",
+      "name": "Filter Coffee",
+      "cuisine": "South Indian",
+      "unit": "portions",
+      "opening_stock": 80,
+      "par_level": 20,
+      "physical_count_before": 55,
+      "physical_count_reported": 55,
+      "price_inr": 90,
+      "margin_tier": "low",
+      "status_before": "ok",
+      "status_after_loop1": "ok",
+      "supplier_id": "SUP-DAIRY"
+    }
+  ],
+  "mock_pos_sales": {
+    "note": "Simulated dinner-rush POS counts for Indiranagar. pos_expected_remaining = opening_stock - pos_sold. Variance = pos_expected_remaining - physical_count_reported.",
+    "outlet_id": "indiranagar",
+    "as_of": "18:30",
+    "lines": [
+      {
+        "item_id": "MB",
+        "pos_sold": 26,
+        "pos_expected_remaining": 4
+      },
+      {
+        "item_id": "PT",
+        "pos_sold": 5.5,
+        "pos_expected_remaining": 4.5
+      },
+      {
+        "item_id": "CB",
+        "pos_sold": 23,
+        "pos_expected_remaining": 22
+      },
+      {
+        "item_id": "BC",
+        "pos_sold": 16,
+        "pos_expected_remaining": 19
+      },
+      {
+        "item_id": "C65",
+        "pos_sold": 15,
+        "pos_expected_remaining": 25
+      },
+      {
+        "item_id": "GBR",
+        "pos_sold": 9,
+        "pos_expected_remaining": 9
+      },
+      {
+        "item_id": "MC",
+        "pos_sold": 9,
+        "pos_expected_remaining": 11
+      },
+      {
+        "item_id": "DM",
+        "pos_sold": 9,
+        "pos_expected_remaining": 21
+      },
+      {
+        "item_id": "MD",
+        "pos_sold": 20,
+        "pos_expected_remaining": 40
+      },
+      {
+        "item_id": "FC",
+        "pos_sold": 25,
+        "pos_expected_remaining": 55
+      }
+    ]
+  },
+  "variance_alerts_expected_after_loop1": [
+    {
+      "item_id": "MB",
+      "badge": "POS: 4 vs Physical: 0 -> Marked 86'd",
+      "variance_units": 4,
+      "unit_price_inr": 700,
+      "variance_value_inr": 2800
+    },
+    {
+      "item_id": "PT",
+      "badge": "POS: 4.5 kg vs Physical: 3 kg -> Below par",
+      "variance_units": 1.5,
+      "unit_price_inr": 340,
+      "variance_value_inr": 510,
+      "counted_in_saved_counter": false
+    }
+  ],
+  "waitlist": [
+    {
+      "waitlist_id": "WL-01",
+      "name": "Ananya M",
+      "phone_fictional": "+91 90000 00001",
+      "party_size": 4,
+      "outlet_id": "indiranagar",
+      "zone_pref": "rooftop",
+      "requested_slot": "20:00",
+      "language": "en-IN",
+      "status": "waiting",
+      "joined_at": "19:05"
+    },
+    {
+      "waitlist_id": "WL-02",
+      "name": "Rohit K",
+      "phone_fictional": "+91 90000 00002",
+      "party_size": 6,
+      "outlet_id": "indiranagar",
+      "zone_pref": "any",
+      "requested_slot": "20:30",
+      "language": "hi-IN",
+      "status": "waiting",
+      "joined_at": "19:20"
+    },
+    {
+      "waitlist_id": "WL-03",
+      "name": "Suresh & family",
+      "phone_fictional": "+91 90000 00003",
+      "party_size": 8,
+      "outlet_id": "indiranagar",
+      "zone_pref": "rooftop",
+      "requested_slot": "21:00",
+      "language": "ta-IN",
+      "status": "waiting",
+      "joined_at": "19:32"
+    }
+  ],
+  "suppliers": [
+    {
+      "supplier_id": "SUP-MEAT",
+      "name": "Anbu Fresh Meats (fictional)",
+      "category": "mutton, chicken",
+      "contact_person": "Anbu",
+      "phone_fictional": "+91 90000 00101",
+      "preferred_language": "ta-IN",
+      "channel": "whatsapp",
+      "supplies_items": [
+        "MB",
+        "CB",
+        "BC",
+        "C65",
+        "GBR"
+      ]
+    },
+    {
+      "supplier_id": "SUP-DAIRY",
+      "name": "Shree Krishna Dairy & Paneer (fictional)",
+      "category": "paneer, milk, curd",
+      "contact_person": "Ramesh",
+      "phone_fictional": "+91 90000 00102",
+      "preferred_language": "hi-IN",
+      "channel": "whatsapp",
+      "supplies_items": [
+        "PT",
+        "FC"
+      ]
+    },
+    {
+      "supplier_id": "SUP-VEG",
+      "name": "Malleswaram Sabzi Traders (fictional)",
+      "category": "vegetables, rice, dals",
+      "contact_person": "Manjunath",
+      "phone_fictional": "+91 90000 00103",
+      "preferred_language": "kn-IN",
+      "channel": "whatsapp",
+      "supplies_items": [
+        "DM",
+        "MD"
+      ]
+    },
+    {
+      "supplier_id": "SUP-FISH",
+      "name": "Coastal Catch Seafood (fictional)",
+      "category": "fish, prawns",
+      "contact_person": "Selvi",
+      "phone_fictional": "+91 90000 00104",
+      "preferred_language": "ta-IN",
+      "channel": "telegram",
+      "supplies_items": [
+        "MC"
+      ]
+    },
+    {
+      "supplier_id": "SUP-FRESHCRATE",
+      "name": "FreshCrate Produce (fictional)",
+      "category": "morning produce crates",
+      "contact_person": "Meena",
+      "phone_fictional": "+91 90000 00105",
+      "preferred_language": "ta-IN",
+      "channel": "whatsapp",
+      "supplies_items": []
+    }
+  ],
+  "restock_drafts_expected_after_loop1": [
+    {
+      "supplier_id": "SUP-MEAT",
+      "language": "ta-IN",
+      "item_id": "MB",
+      "draft": "அன்பு அண்ணா, நாளை காலைக்கு மட்டன் 15 kg வேணும். ஸ்பைஸ் கோர்ட்யார்ட், இந்திராநகர். Confirm பண்ணுங்க."
+    },
+    {
+      "supplier_id": "SUP-DAIRY",
+      "language": "hi-IN",
+      "item_id": "PT",
+      "draft": "रमेश जी, कल सुबह के लिए 6 kg पनीर भेज दीजिए। स्पाइस कोर्टयार्ड, इंदिरानगर। कृपया कन्फर्म करें।"
+    }
+  ],
+  "loop1_demo_voice_note": {
+    "speaker": "Karthik R (Indiranagar manager) or live judge",
+    "language": "Tanglish/Hinglish",
+    "transcript_expected": "Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai.",
+    "expected_state_changes": [
+      "indiranagar rooftop 20:00 -> all booked (already true in seed; voice note confirms)",
+      "koramangala 20:00 -> KOR-R2, KOR-R3 (6-tops) and KOR-R4 (10-top) free",
+      "MB physical_count 0 -> status 86",
+      "PT physical_count 3 kg -> below par",
+      "variance badge MB",
+      "restock drafts to SUP-MEAT (Tamil) and SUP-DAIRY (Hindi)"
+    ]
+  },
+  "reservations": [],
+  "call_telemetry": [],
+  "freshcrate_morning_check": {
+    "check_id": "FC-IND-AM",
+    "outlet_id": "indiranagar",
+    "supplier_id": "SUP-FRESHCRATE",
+    "supplier_name": "FreshCrate Produce (fictional)",
+    "contact_person": "Meena",
+    "channel": "whatsapp",
+    "ordered": 30,
+    "received": 20,
+    "damaged": 2,
+    "missing": 10,
+    "missing_crate_inr": 560,
+    "damaged_crate_inr": 500,
+    "variance_inr": 6600,
+    "status": "open_dispute",
+    "note": "Kitchen morning receiving check. 10 crates short at ₹560 plus damaged crates at ₹500."
+  }
+}
