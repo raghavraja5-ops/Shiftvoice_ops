@@ -5,11 +5,21 @@ The LLM only extracts structured updates; validation, table writes, POS reconcil
 variance badges, restock drafts and the saved-counter are deterministic backend code.
 """
 import json
+import os
 import re
+import sys
 import time
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import correction
+import corrections
+import demo
 import sarvam
 import state
+from normalize import clean_brief_script, normalize_transcript
 
 OUTLETS = ("indiranagar", "koramangala")
 ZONES = ("rooftop", "indoor")
@@ -72,49 +82,7 @@ def _parse_json(text):
         raise
 
 
-DEMO_LOOP1_TRANSCRIPT = (
-    "Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, "
-    "Mutton Biryani khatam, Paneer 3 kg bacha hai."
-)
-DEMO_LOOP1_UPDATES = [
-    {"kind": "table_status", "outlet_id": "indiranagar", "zone": "rooftop", "slot": "20:00",
-     "status": "booked", "capacity": None, "count": None, "scope": "zone_all"},
-    {"kind": "table_status", "outlet_id": "koramangala", "zone": None, "slot": "20:00",
-     "status": "free", "capacity": 6, "count": 2, "scope": "some"},
-    {"kind": "stock_count", "outlet_id": "indiranagar", "item_id": "MB",
-     "physical_count": 0, "unit": "portions", "mark_86": True},
-    {"kind": "stock_count", "outlet_id": "indiranagar", "item_id": "PT",
-     "physical_count": 3, "unit": "kg", "mark_86": False},
-]
-
-
-def _norm_text(text):
-    return re.sub(r"\s+", " ", (text or "").strip().lower())
-
-
-def is_freshcrate_correction(transcript):
-    t = _norm_text(transcript)
-    if not t:
-        return False
-    damaged = "damaged" in t or "damage" in t or "டேமேஜ்" in (transcript or "") or "डैमेज" in (transcript or "")
-    one = bool(re.search(r"\b(ek|one|1|ஒரு|एक)\b", t)) or "ek damaged" in t
-    deny_two = bool(re.search(r"(do nahi|दो नहीं|rendu illa|illa|இல்லை|nahi|नहीं|\bno\b)", t))
-    return damaged and (one or deny_two)
-
-
-def deterministic_demo_updates(transcript):
-    t = _norm_text(transcript)
-    demo = _norm_text(DEMO_LOOP1_TRANSCRIPT)
-    if t == demo or ("mutton biryani" in t and "paneer" in t and "koramangala" in t and "indiranagar" in t):
-        return list(DEMO_LOOP1_UPDATES)
-    return None
-
-
 def extract_updates(transcript):
-    demo = deterministic_demo_updates(transcript)
-    if demo is not None:
-        return demo, {"content": "", "ms": 0, "prompt_tokens": 0, "completion_tokens": 0,
-                      "cost_inr": 0, "model": "deterministic_demo"}
     msgs = [
         {"role": "system", "content": EXTRACT_SYSTEM + _menu_lines()
          + "\nOutput COMPACT JSON on one line, with no spaces or indentation.\n"},
@@ -346,86 +314,57 @@ def draft_restocks(item_ids, outlet_id=DEFAULT_STOCK_OUTLET):
     return out
 
 
-def apply_freshcrate_correction(source, transcript):
-    """Live Loop 1 correction: damaged crates 2 → 1, variance ₹6,600 → ₹6,100."""
-    with state._lock:
-        checks = state.rows("SELECT * FROM freshcrate_checks")
-        if not checks:
-            raise ValueError("FreshCrate morning check is not seeded")
-        before = dict(checks[0])
-        after_damaged = 1
-        after_variance = state.freshcrate_variance(
-            before["ordered"], before["received"], after_damaged,
-            before["missing_crate_inr"], before["damaged_crate_inr"])
-        c = state.conn()
-        c.execute("""UPDATE freshcrate_checks SET damaged=?, variance_inr=?, status=?, updated_by=?, updated_at=?
-                     WHERE check_id=?""",
-                  (after_damaged, after_variance, "corrected", source, state.now_ist(), before["check_id"]))
-        c.execute("DELETE FROM variance_alerts WHERE item_id=?", ("FRESHCRATE",))
-        usable = before["received"] - after_damaged
-        badge = (f"FreshCrate morning check: {before['ordered']} ordered / {before['received']} received / "
-                 f"{after_damaged} damaged -> variance ₹{after_variance:,}")
-        c.execute("""INSERT INTO variance_alerts (item_id, outlet_id, pos_expected_remaining, physical_count,
-                     variance_units, variance_value_inr, badge, counted_in_saved, created_at)
-                     VALUES (?,?,?,?,?,?,?,?,?)""",
-                  ("FRESHCRATE", before["outlet_id"], before["ordered"], usable,
-                   before["missing"] + after_damaged, after_variance, badge, 1, state.now_ist()))
-        drafts = []
-        for lang, text in state.freshcrate_drafts(after_damaged, after_variance).items():
-            did = f"FC-{lang}"
-            c.execute("""INSERT OR REPLACE INTO dispute_drafts (draft_id, check_id, outlet_id, supplier_id,
-                         language, channel, draft_text, status, created_at) VALUES (?,?,?,?,?,?,?,?,?)""",
-                      (did, before["check_id"], before["outlet_id"], before["supplier_id"],
-                       lang, "whatsapp", text, "draft_pending_manager_send", state.now_ist()))
-            drafts.append({"draft_id": did, "language": lang, "draft_text": text,
-                           "supplier_name": before["supplier_name"], "status": "draft_pending_manager_send"})
-        c.commit()
-    after = state.rows("SELECT * FROM freshcrate_checks")[0]
-    banner = {
-        "title": "Before → After",
-        "before": {"damaged": before["damaged"], "variance_inr": before["variance_inr"],
-                   "ordered": before["ordered"], "received": before["received"]},
-        "after": {"damaged": after["damaged"], "variance_inr": after["variance_inr"],
-                  "ordered": after["ordered"], "received": after["received"]},
-        "text": (f"Damaged crates {before['damaged']} → {after['damaged']} · "
-                 f"variance ₹{before['variance_inr']:,} → ₹{after['variance_inr']:,}"),
-    }
-    audit = (f"FreshCrate morning check corrected: damaged crates {before['damaged']} → {after['damaged']}, "
-             f"variance ₹{before['variance_inr']:,} → ₹{after['variance_inr']:,}")
-    state.log_event("loop1", source, transcript, {"audit": audit, "correction": banner, "drafts": [d["language"] for d in drafts]})
-    return {
-        "applied": [{"kind": "freshcrate_correction", "damaged": after["damaged"],
-                     "variance_inr": after["variance_inr"]}],
-        "rejected": [],
-        "table_changes": [],
-        "variance_alerts": [{"item_id": "FRESHCRATE", "name": "FreshCrate morning check",
-                             "badge": badge, "variance_value_inr": after_variance,
-                             "counted_in_saved_counter": True}],
-        "restock_drafts": [],
-        "dispute_drafts": drafts,
-        "correction": banner,
-        "audit": audit,
-        "freshcrate": after,
-    }
-
-
 def run_loop1(audio=None, filename="note.webm", content_type="audio/webm", transcript=None,
               source="browser_mic", stt_mode="codemix"):
     t0 = time.perf_counter()
     stt = None
+    sample = not demo.live_mode()
     if audio is not None:
-        stt = sarvam.transcribe(audio, filename=filename, content_type=content_type, mode=stt_mode)
+        if sample:
+            stt = demo.transcribe_or_explain(audio, filename=filename)
+        else:
+            stt = sarvam.transcribe(audio, filename=filename, content_type=content_type, mode=stt_mode)
         transcript = stt["transcript"]
     if not transcript or not transcript.strip():
         raise ValueError("No speech detected in the voice note")
-    transcript = transcript.strip()
-    if is_freshcrate_correction(transcript):
-        result = apply_freshcrate_correction(source, transcript)
-        llm = {"ms": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_inr": 0, "model": "deterministic_correction"}
-        updates = [{"kind": "freshcrate_correction", "damaged": 1}]
+    transcript = normalize_transcript(transcript)
+    if correction.looks_like_correction(transcript):
+        return correction.run_correction(transcript=transcript, source=source)
+    resolved = corrections.resolve_mid_note(transcript)
+    extract_text = resolved["text"]
+    if sample:
+        updates, llm = demo.extract_updates(extract_text)
+        if not updates:
+            raise ValueError(
+                "Demo mode could not read that note. Try the demo fixture, or add SARVAM_API_KEY for live Sarvam extraction."
+            )
     else:
-        updates, llm = extract_updates(transcript)
-        result = apply_updates(updates, source, transcript)
+        updates, llm = extract_updates(extract_text)
+    updates, collapsed = corrections.collapse_updates(updates)
+    result = apply_updates(updates, source, transcript)
+    superseded = list(resolved.get("superseded") or [])
+    superseded.extend(
+        (item.get("item_id") or item.get("kind") or "action") for item in collapsed if isinstance(item, dict)
+    )
+    result["correction"] = {
+        "corrected": bool(resolved.get("corrected") or collapsed),
+        "committed": len(result.get("applied") or []),
+        "superseded": superseded,
+        "duplicates": 0,
+        "badge": (
+            f"{len(result.get('applied') or [])} action committed · {len(superseded)} superseded · 0 duplicates"
+            if (resolved.get("corrected") or collapsed) else None
+        ),
+    }
+    if result["correction"]["badge"]:
+        state.log_causality(
+            "Kitchen mid-note correction",
+            "SUPERSEDED → REPLACED · " + (
+                result["correction"]["badge"].replace("action committed", "actions committed")
+                if len(result.get("applied") or []) != 1 else result["correction"]["badge"]
+            ),
+            {"superseded": superseded, "replacement": extract_text},
+        )
     total = int((time.perf_counter() - t0) * 1000)
     cost = (stt["cost_inr"] if stt else 0) + llm["cost_inr"]
     state.log_telemetry({
@@ -435,6 +374,15 @@ def run_loop1(audio=None, filename="note.webm", content_type="audio/webm", trans
         "prompt_tokens": llm["prompt_tokens"], "completion_tokens": llm["completion_tokens"],
         "cost_inr": cost, "detail": {"transcript": transcript, "updates": updates},
     })
+    for applied in result.get("applied") or []:
+        if applied.get("kind") == "stock_count" and applied.get("status") == "86":
+            state.log_causality("Kitchen", f"86'd {applied.get('name')}", applied)
+        elif applied.get("kind") == "table_status":
+            state.log_causality(
+                "Kitchen",
+                f"{applied.get('outlet_id')} {applied.get('zone') or ''} {applied.get('slot')} → {applied.get('status')}",
+                applied,
+            )
     result.update({
         "transcript": transcript,
         "language_detected": (stt or {}).get("language_code"),
@@ -444,6 +392,7 @@ def run_loop1(audio=None, filename="note.webm", content_type="audio/webm", trans
         "models": {"stt": stt["model"] if stt else None, "llm": llm["model"]},
         "cost_inr": round(cost, 4),
         "source": source,
+        "mode": "demo" if sample else "live",
         "state": state.snapshot(),
     })
     return result
@@ -505,6 +454,7 @@ BRIEF_SYSTEM = """You are ShiftVoice OS, the voice assistant for the founder of 
 Answer the founder's question with a short spoken brief of about 15 seconds: 30 to 42 words, never more than 45 words. Use ONLY the facts JSON.
 Rules:
 - Reply in {lang}. Write Tamil, Hindi or Kannada words in their native script; English business words may stay in English.
+- Never transliterate an English phrase into Tamil, Hindi, or Kannada script. If the founder says "How's tonight looking?", keep that phrase in Latin letters.
 - Cover only: overall status, the counted variance caught with its rupee value (the alerts listed under variance_alerts), rescued bookings only if rescued_bookings_inr > 0, how many supplier restock drafts are ready to send, and guardrail violations.
 - Do not mention the waitlist or variances that are not counted. Do not explain.
 - Never say internal field names such as counted_in_saved, and never say whether a number is counted or saved.
@@ -527,27 +477,43 @@ def run_loop3(audio=None, filename="question.webm", content_type="audio/webm", q
               source="browser_mic", language=None):
     t0 = time.perf_counter()
     stt = None
+    sample = not demo.live_mode()
     if audio is not None:
-        stt = sarvam.transcribe(audio, filename=filename, content_type=content_type, mode="transcribe")
+        if sample:
+            stt = demo.transcribe_or_explain(audio, filename=filename)
+        else:
+            stt = sarvam.transcribe(audio, filename=filename, content_type=content_type, mode="transcribe")
         question = stt["transcript"]
-    question = (question or "How's tonight looking?").strip()
-    lang = language if language in LANG_NAMES else detect_language(question, (stt or {}).get("language_code"))
+    question = clean_brief_script(normalize_transcript(question or "How's tonight looking?")).strip()
+    if language in LANG_NAMES and re.search(r"[\u0B80-\u0BFF\u0C80-\u0CFF\u0900-\u097F]", question):
+        lang = language
+    elif re.search(r"[\u0B80-\u0BFF\u0C80-\u0CFF\u0900-\u097F]", question):
+        lang = detect_language(question, (stt or {}).get("language_code"))
+    else:
+        # A Latin-script English question stays English. Do not transliterate it.
+        lang = "en-IN"
     facts = brief_facts()
-    llm = sarvam.chat([
-        {"role": "system", "content": BRIEF_SYSTEM.replace("{lang}", LANG_NAMES[lang])},
-        {"role": "user", "content": f"Founder asks: {question}\n\nFacts JSON:\n{json.dumps(facts, ensure_ascii=False)}"},
-    ], model=sarvam.LLM_BRIEF_MODEL, max_tokens=400, temperature=0.3, reasoning_effort=None)
-    brief = (llm["content"] or "").strip()
-    brief_source = llm["model"]
-    if not brief:
-        brief = _fallback_brief(facts)
-        brief_source = "deterministic_fallback"
+    if sample:
+        llm = {"content": demo.brief_text(facts, lang), "ms": 1, "prompt_tokens": 0,
+               "completion_tokens": 0, "cost_inr": 0.0, "model": "demo-sample"}
+        brief = llm["content"]
+        brief_source = "demo-sample"
+    else:
+        llm = sarvam.chat([
+            {"role": "system", "content": BRIEF_SYSTEM.replace("{lang}", LANG_NAMES[lang])},
+            {"role": "user", "content": f"Founder asks: {question}\n\nFacts JSON:\n{json.dumps(facts, ensure_ascii=False)}"},
+        ], model=sarvam.LLM_BRIEF_MODEL, max_tokens=400, temperature=0.3, reasoning_effort=None)
+        brief = (llm["content"] or "").strip()
+        brief_source = llm["model"]
+        if not brief:
+            brief = _fallback_brief(facts)
+            brief_source = "deterministic_fallback"
     brief = re.sub(r"[*#_" + chr(96) + r"]", "", brief)
     brief = re.sub(r"\s*\(?counted[_ ]?in[_ ]?saved\s*[:=]?\s*(true|false)?\)?", "", brief, flags=re.I)
     if not facts["rescued_bookings_inr"]:
         brief = " ".join(x for x in re.split(r"(?<=[.!?।])\s+", brief) if "rescu" not in x.lower())
-    brief = re.sub(r"\s{2,}", " ", brief).strip()
-    speech = sarvam.tts(brief, language_code=lang)
+    brief = clean_brief_script(re.sub(r"\s{2,}", " ", brief).strip())
+    speech = demo.brief_audio(lang) if sample else sarvam.tts(brief, language_code=lang)
     total = int((time.perf_counter() - t0) * 1000)
     cost = (stt["cost_inr"] if stt else 0) + llm["cost_inr"] + speech["cost_inr"]
     state.log_telemetry({
@@ -568,5 +534,6 @@ def run_loop3(audio=None, filename="question.webm", content_type="audio/webm", q
         "tts": {"model": speech["model"], "speaker": speech["speaker"], "chars": speech["chars"]},
         "timing": {"stt_ms": stt["ms"] if stt else None, "llm_ms": llm["ms"], "tts_ms": speech["ms"], "total_ms": total},
         "cost_inr": round(cost, 4),
+        "mode": "demo" if sample else "live",
         "state": state.snapshot(),
     }

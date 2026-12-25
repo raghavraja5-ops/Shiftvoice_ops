@@ -1,88 +1,86 @@
-# ShiftVoice OS — Spice Courtyard Kitchen & Floor Ops
+# ShiftVoice OS
 
-Live Kitchen & Floor Ops for **Spice Courtyard — Indiranagar & Koramangala** (fictional). Dummy POS data only.
+One voice note updates the kitchen, one diner call rescues the table, and the owner hears tonight’s brief before the rush is over.
 
-Loop 1 takes a manager voice note (browser mic or Telegram), updates tables and kitchen stock, and runs the FreshCrate morning receiving check. Loop 3 speaks a founder brief. Loop 2 (live diner calls) is not in this Day 1 drop.
+Live app: https://shiftvoice-os.apps.grok.bot
 
-## 3-step local setup
+Brand: Spice Courtyard — Indiranagar & Koramangala (fictional). Dummy POS data only. Live Kitchen & Floor Ops.
 
-1. Export the Sarvam key (required for live mic / Loop 3; the seeded Loop 1 demo note and FreshCrate correction also run from typed text):
+## The 90-second domino
 
-```bash
-export SARVAM_API_KEY=your_sarvam_key
+1. **Lie 1 — Kitchen.** “I’ll update the stock sheet after dinner rush.” Loop 1 takes a Hinglish/Tanglish voice note, marks Mutton Biryani 86, and can undo a mid-note correction without writing the same stock row twice.
+2. **Lie 2 — Floor.** “I’ll call that 10-person booking back.” Loop 2 reads the live board, refuses the 86’d dish, blocks a 25% discount, and books Koramangala KOR-R4. The rescued table is worth ₹12,000.
+3. **Lie 3 — Close.** “I’ll check the vendor receipt tomorrow.” Loop 3 speaks the owner brief. The FreshCrate morning check and “Do nahi, ek damaged hai” correction sit in the vendor tab.
+
+Judges can tap **Judge 60-Second Guided Mode**. Admin reset stays behind `SHIFTVOICE_PASSCODE`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  mic[Browser mic or Telegram] --> stt[saaras:v4]
+  stt --> norm[Domain key-term normalize]
+  norm --> undo[Mid-note undo and replace]
+  undo --> loop1[Loop 1 state engine]
+  undo --> loop2[Loop 2 policy kernel]
+  loop1 --> board[(Shared SQLite / Postgres snapshot)]
+  loop2 --> board
+  loop2 --> phrase[sarvam-105b-conversations stream]
+  phrase --> tts[bulbul:v4-flash first sentence]
+  board --> loop3[Loop 3 owner brief]
+  loop3 --> tts
+  board --> feed[Live causality feed]
 ```
 
-2. Optional Telegram bot. Unknown chats stay pending until approved.
+The policy kernel decides the table, the 86 refusal, and every concession. The model only phrases that decision. A mid-note correction supersedes the earlier tentative action in the same turn: `1 action committed · 1 superseded · 0 duplicates`.
+
+## Why Sarvam's stack
+
+- `saaras:v4` hears Hinglish and Tanglish code-switching, with restaurant key terms such as Indiranagar, Koramangala, 6-top, 10-top, Mutton Biryani, and KOR-R4.
+- `sarvam-105b` extracts Loop 1 updates. `sarvam-105b-conversations` streams Loop 2 phrasing sentence by sentence.
+- `bulbul:v4-flash` speaks the first sentence as soon as it is ready, so time-to-first-audio is measured on the engineering strip.
+- The board shows measured ₹ cost per shift from actual token, audio-second, and character usage. Demo mode records ₹0.00 when `SARVAM_API_KEY` is unset.
+
+## Run locally
 
 ```bash
-export TELEGRAM_BOT_TOKEN=your_bot_token          # optional
-export TELEGRAM_ALLOWED_CHAT_IDS=123456789        # optional comma-separated allowlist
-export TELEGRAM_WEBHOOK_URL=https://your.host/api/telegram/webhook   # optional; otherwise local polling
-export TELEGRAM_WEBHOOK_SECRET=optional_secret    # optional
+python3 -m pip install -r requirements.txt
+python3 app.py            # http://127.0.0.1:8765
 ```
 
-3. Start the server (Python stdlib only; `ffmpeg`/`ffprobe` used for audio duration):
+Judge actions are open and rate limited per IP and session. Paid live Sarvam audio has a tighter limit. `POST /api/reset` stays locked until `SHIFTVOICE_PASSCODE` is set and the admin unlocks.
 
-```bash
-python3 server.py            # http://127.0.0.1:8765
-```
+Without `SARVAM_API_KEY`, fixture buttons and typed demo notes still update the board.
 
-Open http://127.0.0.1:8765. Use **Reset to seed state**, then **1-click: Do nahi, ek damaged hai** to recalculate the FreshCrate morning check.
+Telegram stays optional. Only chat IDs in `TELEGRAM_ALLOWED_CHAT_IDS` can update the board. When the bot token and allowlist are both set, the board shows **Telegram: ready**, and a kitchen or booking update is sent only to those chats. After a successful send the badge shows **Sent via Telegram**. Otherwise the badge stays **Draft / Local Mode**. On the published app, startup registers `https://shiftvoice-os.apps.grok.bot/api/telegram/webhook`.
 
-## FreshCrate morning check (Loop 1)
+## Shared state
 
-Seeded kitchen receiving check:
-
-- 30 crates ordered / 20 received / 2 damaged / ₹6,600 variance
-- Saying or typing `Do nahi, ek damaged hai`, or clicking the 1-click demo button, recalculates damaged crates **2 → 1** and variance **₹6,600 → ₹6,100**
-- The board shows a Before → After banner, updates Saved Tonight, rewrites the Tamil and Hindi supplier dispute drafts, and logs the audit line
-- `POST /api/reset` restores 30 / 20 / 2 / ₹6,600
-
-Variance math: 10 short crates × ₹560 + damaged crates × ₹500.
-
-## What is here
-
-- `state.py` — shared SQLite state (`data/shiftvoice.db`) seeded from `seed-data.json`
-- `sarvam.py` — Sarvam client (stdlib). Reads `SARVAM_API_KEY`; never logs it
-- `loops.py` — Loop 1 (ops note + FreshCrate correction) and Loop 3 (spoken brief)
-- `server.py` — HTTP server, ops board, Telegram webhook + allowlist
-- `static/index.html` — kitchen & floor ops board
-- `fixtures/` — demo audio for Loop 1 and Loop 3
+- Local: SQLite at `data/shiftvoice.db`, seeded from `seed-data.json`.
+- Published: the same SQLite engine, with the snapshot stored in the app Postgres database.
 
 ## API
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/api/health` | Liveness, Sarvam key present, Telegram status |
-| GET | `/api/state` | Full ops board snapshot, including FreshCrate check |
-| GET | `/api/pos` | Dummy POS lines and recent feed |
-| POST | `/api/reset` | Restore seed state, including FreshCrate 30/20/2/₹6,600 |
-| POST | `/api/loop1` | Multipart `audio` or JSON `{"transcript":"..."}`. Correction phrase recalculates damaged crates |
-| POST | `/api/loop3` | Multipart `audio` or JSON `{"question":"..."}` → brief text + base64 wav |
-| POST | `/api/sarvam/ping` | Sarvam connectivity check |
-| POST | `/api/telegram/webhook` | Telegram update handler with approved-chat allowlist |
-| GET | `/api/telegram/pending` | Chats waiting for manager approval |
-| GET | `/api/telegram/chats` | All recorded Telegram chats |
-| POST | `/api/telegram/approve` | JSON `{"chat_id":"..."}` approve a pending chat |
-| POST | `/api/telegram/reject` | JSON `{"chat_id":"..."}` reject a pending chat |
+| Method | Path | What it does |
+| --- | --- | --- |
+| GET | `/api/health` | Liveness, demo vs live Sarvam, Telegram delivery badge |
+| GET | `/api/state` | Shared ops board, causality feed, TTFA, cost |
+| POST | `/api/loop1` | Kitchen voice note or text. Rate limited. |
+| POST | `/api/loop1/midnote` | Mid-note undo-and-replace demo |
+| POST | `/api/loop1/correct` | FreshCrate voice correction |
+| POST | `/api/loop2` | Diner turn with first-audio chunks |
+| POST | `/api/loop2/stream` | SSE stream of Loop 2 audio |
+| POST | `/api/loop2/barge-in` | Cancel queued audio and log BARGE-IN |
+| POST | `/api/judge/guided` | 60-second Loop 1 → Loop 2 domino |
+| POST | `/api/loop3` | Owner spoken brief |
+| POST | `/api/reset` | Admin reload of seed data. Requires passcode. |
+| POST | `/api/telegram/webhook` | Allowlisted Telegram updates only |
 
-Examples:
+## Layout
 
-```bash
-curl -s localhost:8765/api/health
-curl -s localhost:8765/api/state
-curl -X POST localhost:8765/api/reset
-curl -X POST localhost:8765/api/loop1 -H 'Content-Type: application/json' \
-  -d '{"transcript":"Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai."}'
-curl -X POST localhost:8765/api/loop1 -H 'Content-Type: application/json' \
-  -d '{"transcript":"Do nahi, ek damaged hai"}'
-```
-
-Telegram webhook (after the bot token is set):
-
-```bash
-curl -X POST localhost:8765/api/telegram/webhook -H 'Content-Type: application/json' \
-  -d '{"update_id":1,"message":{"chat":{"id":999,"first_name":"Judge"},"text":"Do nahi, ek damaged hai"}}'
-curl localhost:8765/api/telegram/pending
-curl -X POST localhost:8765/api/telegram/approve -H 'Content-Type: application/json' -d '{"chat_id":"999"}'
-```
+- `app.py` — Flask server, judge rate limits, admin reset
+- `shiftvoice/policy.py` — Loop 2 policy kernel and streaming turns
+- `shiftvoice/corrections.py` — mid-note undo-and-replace
+- `shiftvoice/normalize.py` — post-STT domain normalization
+- `shiftvoice/loops.py` — Loop 1 and Loop 3
+- `shiftvoice/static/index.html` — voice-first causality board

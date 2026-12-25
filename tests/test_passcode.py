@@ -1,0 +1,78 @@
+"""Admin passcode stays on reset. Judge demo actions are rate limited instead."""
+import os
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "shiftvoice"))
+
+_TMP = tempfile.NamedTemporaryFile(prefix="shiftvoice-pass-", suffix=".db", delete=False)
+_TMP.close()
+os.environ["SHIFTVOICE_DB"] = _TMP.name
+os.environ.pop("SARVAM_API_KEY", None)
+os.environ.pop("DATABASE_URL", None)
+os.environ.pop("CURSOR_APP_ID", None)
+os.environ.pop("SHIFTVOICE_PASSCODE", None)
+
+import state  # noqa: E402
+from app import app  # noqa: E402
+
+PASSCODE = "kitchen-ops-pass"
+NOTE = "Do nahi, ek damaged hai"
+
+
+class PasscodeGateTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        state.init()
+        cls.client = app.test_client()
+
+    def setUp(self):
+        os.environ.pop("SHIFTVOICE_PASSCODE", None)
+        os.environ.pop("SHIFTVOICE_RATE_LOOP", None)
+        state.reset_state()
+        self.client.post("/api/auth/lock")
+
+    def tearDown(self):
+        os.environ.pop("SHIFTVOICE_PASSCODE", None)
+        os.environ.pop("SHIFTVOICE_RATE_LOOP", None)
+
+    def test_judge_actions_work_without_passcode(self):
+        loop1 = self.client.post("/api/loop1", json={
+            "transcript": "Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai.",
+            "source": "text",
+        })
+        self.assertEqual(loop1.status_code, 200)
+        corrected = self.client.post("/api/loop1/correct", json={"transcript": NOTE, "source": "text"})
+        self.assertEqual(corrected.status_code, 200)
+        brief = self.client.post("/api/loop3", json={"question": "How's tonight looking?", "source": "text"})
+        self.assertEqual(brief.status_code, 200)
+        self.assertEqual(self.client.post("/api/reset").status_code, 401)
+        self.assertEqual(self.client.get("/api/state").get_json()["delivery"]["variance_inr"], 6100)
+
+    def test_admin_reset_requires_passcode(self):
+        os.environ["SHIFTVOICE_PASSCODE"] = PASSCODE
+        self.assertEqual(self.client.post("/api/reset").status_code, 401)
+        wrong = self.client.post("/api/auth/unlock", json={"passcode": "nope"})
+        self.assertEqual(wrong.status_code, 401)
+        unlocked = self.client.post("/api/auth/unlock", json={"passcode": PASSCODE})
+        self.assertEqual(unlocked.status_code, 200)
+        reset = self.client.post("/api/reset", headers={"Sec-Fetch-Site": "same-origin"})
+        self.assertEqual(reset.status_code, 200)
+        header = self.client.post("/api/reset", headers={"X-ShiftVoice-Passcode": PASSCODE})
+        self.assertEqual(header.status_code, 200)
+
+    def test_rate_limit_blocks_judge_flood(self):
+        os.environ["SHIFTVOICE_RATE_LOOP"] = "2"
+        first = self.client.post("/api/loop2/barge-in", json={"latency_ms": 4}, headers={"X-ShiftVoice-Session": "rate-test"})
+        second = self.client.post("/api/loop2/barge-in", json={"latency_ms": 4}, headers={"X-ShiftVoice-Session": "rate-test"})
+        third = self.client.post("/api/loop2/barge-in", json={"latency_ms": 4}, headers={"X-ShiftVoice-Session": "rate-test"})
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(third.status_code, 429)
+
+
+if __name__ == "__main__":
+    unittest.main()

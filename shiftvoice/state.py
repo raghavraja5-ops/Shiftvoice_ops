@@ -12,12 +12,31 @@ import time
 from datetime import datetime, timezone, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SEED_PATH = os.path.join(HERE, "seed-data.json")
-DB_PATH = os.environ.get("SHIFTVOICE_DB", os.path.join(HERE, "data", "shiftvoice.db"))
+ROOT = os.path.dirname(HERE)
+SEED_CANDIDATES = [
+    os.environ.get("SHIFTVOICE_SEED"),
+    os.path.join(ROOT, "seed-data.json"),
+    os.path.join(HERE, "seed-data.json"),
+    os.path.join(ROOT, "docs", "seed-data.json"),
+]
 IST = timezone(timedelta(hours=5, minutes=30))
+
+TABLES = [
+    "meta", "outlets", "tables", "table_slots", "reservations", "waitlist",
+    "menu_stock", "mock_pos_sales", "pos_feed", "variance_alerts",
+    "restock_drafts", "suppliers", "call_telemetry", "ops_events",
+    "delivery_checks", "delivery_audit",
+    "loop2_sessions", "policy_audit", "escalations", "waitlist_drafts", "causality_events",
+    "telegram_approved_chats", "telegram_pending_chats", "telegram_revoked_chats",
+]
+
+# Demo reset reloads the kitchen board and leaves Telegram chat approvals in place.
+RESET_TABLES = [t for t in TABLES if not t.startswith("telegram_")]
 
 _lock = threading.RLock()
 _conn = None
+_db_path = None
+_last_pos_tick = 0.0
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -59,21 +78,38 @@ CREATE TABLE IF NOT EXISTS call_telemetry (
   id INTEGER PRIMARY KEY AUTOINCREMENT, loop TEXT, source TEXT, language TEXT,
   stt_ms INTEGER, llm_ms INTEGER, tts_ms INTEGER, total_ms INTEGER,
   audio_seconds REAL, tts_chars INTEGER, prompt_tokens INTEGER, completion_tokens INTEGER,
-  cost_inr REAL, guardrail_violations INTEGER DEFAULT 0, detail TEXT, created_at TEXT);
+  cost_inr REAL, guardrail_violations INTEGER DEFAULT 0, detail TEXT, created_at TEXT, ttfa_ms INTEGER);
 CREATE TABLE IF NOT EXISTS ops_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, loop TEXT, source TEXT, transcript TEXT,
   summary TEXT, created_at TEXT);
-CREATE TABLE IF NOT EXISTS freshcrate_checks (
-  check_id TEXT PRIMARY KEY, outlet_id TEXT, supplier_id TEXT, supplier_name TEXT,
-  ordered INTEGER, received INTEGER, damaged INTEGER, missing INTEGER,
-  missing_crate_inr INTEGER, damaged_crate_inr INTEGER, variance_inr INTEGER,
-  status TEXT, updated_by TEXT, updated_at TEXT);
-CREATE TABLE IF NOT EXISTS dispute_drafts (
-  draft_id TEXT PRIMARY KEY, check_id TEXT, outlet_id TEXT, supplier_id TEXT,
-  language TEXT, channel TEXT, draft_text TEXT, status TEXT, created_at TEXT);
-CREATE TABLE IF NOT EXISTS telegram_chats (
-  chat_id TEXT PRIMARY KEY, title TEXT, username TEXT, status TEXT,
-  first_seen TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS delivery_checks (
+  delivery_id TEXT PRIMARY KEY, outlet_id TEXT, supplier_name TEXT, item_name TEXT,
+  ordered_crates INTEGER, received_crates INTEGER, damaged_crates INTEGER, shortage_crates INTEGER,
+  shortage_rate_inr INTEGER, damage_rate_inr INTEGER, shortage_value_inr INTEGER,
+  damaged_value_inr INTEGER, variance_inr INTEGER, status TEXT,
+  dispute_ta TEXT, dispute_hi TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS delivery_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, delivery_id TEXT, source TEXT, transcript TEXT,
+  entry TEXT, variance_before_inr INTEGER, variance_after_inr INTEGER, created_at TEXT);
+CREATE TABLE IF NOT EXISTS loop2_sessions (
+  session_id TEXT PRIMARY KEY, language TEXT, off_policy_counters INTEGER,
+  context TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS policy_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, kind TEXT, detail TEXT,
+  policy_block INTEGER DEFAULT 0, guardrail_violation INTEGER DEFAULT 0, created_at TEXT);
+CREATE TABLE IF NOT EXISTS escalations (
+  escalation_id TEXT PRIMARY KEY, session_id TEXT, reason TEXT, brief TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS waitlist_drafts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, waitlist_id TEXT, language TEXT, draft_text TEXT,
+  status TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS causality_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, actor TEXT, text TEXT, badge TEXT, detail TEXT);
+CREATE TABLE IF NOT EXISTS telegram_approved_chats (
+  chat_id INTEGER PRIMARY KEY, username TEXT, first_name TEXT, source TEXT, approved_at TEXT);
+CREATE TABLE IF NOT EXISTS telegram_pending_chats (
+  chat_id INTEGER PRIMARY KEY, username TEXT, first_name TEXT, requested_at TEXT, last_seen_at TEXT);
+CREATE TABLE IF NOT EXISTS telegram_revoked_chats (
+  chat_id INTEGER PRIMARY KEY, revoked_at TEXT);
 """
 
 
@@ -81,16 +117,56 @@ def now_ist():
     return datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
 
 
+def seed_path():
+    for path in SEED_CANDIDATES:
+        if path and os.path.isfile(path):
+            return path
+    raise FileNotFoundError("seed-data.json not found")
+
+
 def load_seed():
-    with open(SEED_PATH, encoding="utf-8") as f:
+    with open(seed_path(), encoding="utf-8") as f:
         return json.load(f)
+
+
+def _writable_dir(path):
+    try:
+        os.makedirs(path, exist_ok=True)
+        probe = os.path.join(path, ".write_probe")
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write("ok")
+        os.unlink(probe)
+        return True
+    except OSError:
+        return False
+
+
+def db_path():
+    global _db_path
+    if _db_path:
+        return _db_path
+    env = os.environ.get("SHIFTVOICE_DB")
+    if env:
+        parent = os.path.dirname(os.path.abspath(env)) or "."
+        os.makedirs(parent, exist_ok=True)
+        _db_path = env
+        return _db_path
+    local = os.path.join(ROOT, "data")
+    if _writable_dir(local):
+        _db_path = os.path.join(local, "shiftvoice.db")
+        return _db_path
+    tmp = os.path.join("/tmp", "shiftvoice")
+    os.makedirs(tmp, exist_ok=True)
+    _db_path = os.path.join(tmp, "shiftvoice.db")
+    return _db_path
 
 
 def conn():
     global _conn
     if _conn is None:
-        os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-        _conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+        path = db_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        _conn = sqlite3.connect(path, check_same_thread=False)
         _conn.row_factory = sqlite3.Row
         _conn.executescript(SCHEMA)
     return _conn
@@ -106,13 +182,11 @@ def reset_state():
     seed = load_seed()
     with _lock:
         c = conn()
-        for t in ["meta", "outlets", "tables", "table_slots", "reservations", "waitlist",
-                  "menu_stock", "mock_pos_sales", "pos_feed", "variance_alerts",
-                  "restock_drafts", "suppliers", "call_telemetry", "ops_events",
-                  "freshcrate_checks", "dispute_drafts"]:
+        for t in RESET_TABLES:
             c.execute(f"DELETE FROM {t}")
         c.execute("INSERT INTO meta VALUES ('seed', ?)", (json.dumps(seed["meta"]),))
         c.execute("INSERT INTO meta VALUES ('pos_note', ?)", (seed["mock_pos_sales"]["note"],))
+        c.execute("INSERT INTO meta VALUES ('persist_version', ?)", ("0",))
         for o in seed["outlets"]:
             c.execute("INSERT INTO outlets VALUES (?,?,?,?,?,?,?)", (
                 o["outlet_id"], o["name"], o["neighborhood"], o["manager"]["name"],
@@ -138,108 +212,11 @@ def reset_state():
             c.execute("INSERT INTO suppliers VALUES (?,?,?,?,?,?)", (
                 s["supplier_id"], s["name"], s["contact_person"], s["preferred_language"],
                 s["channel"], json.dumps(s["supplies_items"])))
-        for r in seed.get("reservations", []):
-            pass
-        fc = seed.get("freshcrate_morning_check") or {}
-        if fc:
-            c.execute("""INSERT INTO freshcrate_checks (check_id, outlet_id, supplier_id, supplier_name,
-                         ordered, received, damaged, missing, missing_crate_inr, damaged_crate_inr,
-                         variance_inr, status, updated_by, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
-                fc["check_id"], fc["outlet_id"], fc["supplier_id"], fc["supplier_name"],
-                fc["ordered"], fc["received"], fc["damaged"], fc["missing"],
-                fc["missing_crate_inr"], fc["damaged_crate_inr"], fc["variance_inr"],
-                fc["status"], "seed", now_ist()))
-            for lang, text in freshcrate_drafts(fc["damaged"], fc["variance_inr"]).items():
-                c.execute("""INSERT INTO dispute_drafts (draft_id, check_id, outlet_id, supplier_id,
-                             language, channel, draft_text, status, created_at)
-                             VALUES (?,?,?,?,?,?,?,?,?)""", (
-                    f"FC-{lang}", fc["check_id"], fc["outlet_id"], fc["supplier_id"],
-                    lang, fc.get("channel") or "whatsapp", text,
-                    "draft_pending_manager_send", now_ist()))
-            badge = (f"FreshCrate morning check: {fc['ordered']} ordered / {fc['received']} received / "
-                     f"{fc['damaged']} damaged -> variance ₹{fc['variance_inr']:,}")
-            c.execute("""INSERT INTO variance_alerts (item_id, outlet_id, pos_expected_remaining, physical_count,
-                         variance_units, variance_value_inr, badge, counted_in_saved, created_at)
-                         VALUES (?,?,?,?,?,?,?,?,?)""",
-                      ("FRESHCRATE", fc["outlet_id"], fc["ordered"], fc["received"] - fc["damaged"],
-                       fc["missing"] + fc["damaged"], fc["variance_inr"], badge, 1, now_ist()))
         c.commit()
     pos_feed_tick(initial=True)
+    import correction
+    correction.seed_delivery()
     return snapshot()
-
-
-def freshcrate_variance(ordered, received, damaged, missing_crate_inr=560, damaged_crate_inr=500):
-    missing = max(int(ordered) - int(received), 0)
-    return missing * int(missing_crate_inr) + int(damaged) * int(damaged_crate_inr)
-
-
-def freshcrate_drafts(damaged, variance_inr):
-    damaged = int(damaged)
-    variance_inr = int(variance_inr)
-    return {
-        "ta-IN": (f"மீனா, இன்று காலை ஸ்பைஸ் கோர்ட்யார்ட் இந்திராநகர் கிச்சன் செக்: "
-                  f"FreshCrate 30 கிரேட் ஆர்டர், 20 வந்தது, {damaged} damaged. "
-                  f"Variance ₹{variance_inr:,}. தயவுசெய்து சரிபார்த்து confirm பண்ணுங்க."),
-        "hi-IN": (f"मीना जी, आज सुबह स्पाइस कोर्टयार्ड इंदिरानगर किचन चेक: "
-                  f"FreshCrate 30 क्रेट ऑर्डर, 20 आए, {damaged} damaged. "
-                  f"Variance ₹{variance_inr:,}. कृपया जाँच कर कन्फर्म करें।"),
-    }
-
-
-def freshcrate_snapshot():
-    checks = rows("SELECT * FROM freshcrate_checks")
-    drafts = rows("SELECT * FROM dispute_drafts ORDER BY language")
-    return {"check": checks[0] if checks else None, "dispute_drafts": drafts}
-
-
-def telegram_chat_allowed(chat_id):
-    env_ids = {x.strip() for x in (os.environ.get("TELEGRAM_ALLOWED_CHAT_IDS") or "").split(",") if x.strip()}
-    cid = str(chat_id)
-    if cid in env_ids:
-        return True
-    found = rows("SELECT status FROM telegram_chats WHERE chat_id=?", (cid,))
-    return bool(found and found[0]["status"] == "approved")
-
-
-def record_pending_chat(chat_id, title=None, username=None):
-    cid = str(chat_id)
-    with _lock:
-        c = conn()
-        existing = rows("SELECT * FROM telegram_chats WHERE chat_id=?", (cid,))
-        if existing:
-            if existing[0]["status"] != "approved":
-                c.execute("UPDATE telegram_chats SET title=?, username=?, status=?, updated_at=? WHERE chat_id=?",
-                          (title or existing[0]["title"], username or existing[0]["username"],
-                           existing[0]["status"] if existing[0]["status"] == "rejected" else "pending",
-                           now_ist(), cid))
-        else:
-            c.execute("INSERT INTO telegram_chats VALUES (?,?,?,?,?,?)",
-                      (cid, title, username, "pending", now_ist(), now_ist()))
-        c.commit()
-    return rows("SELECT * FROM telegram_chats WHERE chat_id=?", (cid,))[0]
-
-
-def set_chat_status(chat_id, status):
-    cid = str(chat_id)
-    with _lock:
-        c = conn()
-        existing = rows("SELECT * FROM telegram_chats WHERE chat_id=?", (cid,))
-        if existing:
-            c.execute("UPDATE telegram_chats SET status=?, updated_at=? WHERE chat_id=?",
-                      (status, now_ist(), cid))
-        else:
-            c.execute("INSERT INTO telegram_chats VALUES (?,?,?,?,?,?)",
-                      (cid, None, None, status, now_ist(), now_ist()))
-        c.commit()
-    found = rows("SELECT * FROM telegram_chats WHERE chat_id=?", (cid,))
-    return found[0] if found else None
-
-
-def list_telegram_chats(status=None):
-    if status:
-        return rows("SELECT * FROM telegram_chats WHERE status=? ORDER BY updated_at DESC", (status,))
-    return rows("SELECT * FROM telegram_chats ORDER BY updated_at DESC")
 
 
 def pos_feed_tick(initial=False):
@@ -249,6 +226,7 @@ def pos_feed_tick(initial=False):
     the current POS view as 'heartbeat' events. Loop 1 reconciles physical counts against
     mock_pos_sales.pos_expected_remaining.
     """
+    global _last_pos_tick
     with _lock:
         c = conn()
         lines = rows("SELECT * FROM mock_pos_sales")
@@ -256,9 +234,17 @@ def pos_feed_tick(initial=False):
         for l in lines:
             c.execute("INSERT INTO pos_feed (outlet_id, item_id, qty, kind, at) VALUES (?,?,?,?,?)",
                       (l["outlet_id"], l["item_id"], l["pos_sold"], "snapshot" if initial else "heartbeat", at))
-        # keep the feed bounded
         c.execute("DELETE FROM pos_feed WHERE seq < (SELECT COALESCE(MAX(seq),0) - 500 FROM pos_feed)")
         c.commit()
+        _last_pos_tick = time.time()
+
+
+def maybe_pos_tick(interval_s=20):
+    if time.time() - _last_pos_tick >= interval_s:
+        try:
+            pos_feed_tick()
+        except Exception:
+            pass
 
 
 def start_pos_feed(interval_s=20):
@@ -273,6 +259,16 @@ def start_pos_feed(interval_s=20):
     t.start()
 
 
+def log_causality(actor, text, detail=None, badge=None):
+    with _lock:
+        c = conn()
+        c.execute(
+            "INSERT INTO causality_events (at, actor, text, badge, detail) VALUES (?,?,?,?,?)",
+            (now_ist(), actor, text, badge, json.dumps(detail or {}, ensure_ascii=False)),
+        )
+        c.commit()
+
+
 def log_event(loop, source, transcript, summary):
     with _lock:
         c = conn()
@@ -285,12 +281,13 @@ def log_telemetry(rec):
     with _lock:
         c = conn()
         c.execute("""INSERT INTO call_telemetry (loop, source, language, stt_ms, llm_ms, tts_ms, total_ms,
-            audio_seconds, tts_chars, prompt_tokens, completion_tokens, cost_inr, guardrail_violations, detail, created_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
+            audio_seconds, tts_chars, prompt_tokens, completion_tokens, cost_inr, guardrail_violations, detail, created_at, ttfa_ms)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
             rec.get("loop"), rec.get("source"), rec.get("language"), rec.get("stt_ms"), rec.get("llm_ms"),
             rec.get("tts_ms"), rec.get("total_ms"), rec.get("audio_seconds"), rec.get("tts_chars"),
             rec.get("prompt_tokens"), rec.get("completion_tokens"), rec.get("cost_inr"),
-            rec.get("guardrail_violations", 0), json.dumps(rec.get("detail", {}), ensure_ascii=False), now_ist()))
+            rec.get("guardrail_violations", 0), json.dumps(rec.get("detail", {}), ensure_ascii=False), now_ist(),
+            rec.get("ttfa_ms")))
         c.commit()
 
 
@@ -305,26 +302,40 @@ def _pct(vals, p):
 def metrics():
     tel = rows("SELECT * FROM call_telemetry ORDER BY id")
     lat = [t["total_ms"] for t in tel if t["total_ms"] is not None]
+    ttfa = [t["ttfa_ms"] for t in tel if t.get("ttfa_ms") is not None]
     l1 = [t["total_ms"] for t in tel if t["loop"] == "loop1" and t["total_ms"] is not None]
     cost = sum(t["cost_inr"] or 0 for t in tel)
     alerts = rows("SELECT * FROM variance_alerts WHERE counted_in_saved = 1")
     variance_saved = sum(a["variance_value_inr"] or 0 for a in alerts)
     rescued = sum(r["rescued_value_inr"] or 0 for r in rows("SELECT rescued_value_inr FROM reservations WHERE status='confirmed'"))
+    delivery_rows = rows("SELECT variance_inr FROM delivery_checks WHERE status='open'")
+    delivery_variance = sum(r["variance_inr"] or 0 for r in delivery_rows)
     violations = sum(t["guardrail_violations"] or 0 for t in tel)
+    audit_violations = rows("SELECT COALESCE(SUM(guardrail_violation), 0) AS n FROM policy_audit")
+    violations += int(audit_violations[0]["n"] or 0) if audit_violations else 0
+    blocks = rows("SELECT COUNT(*) AS n FROM policy_audit WHERE policy_block = 1")
     return {
-        "procrastination_tax_saved_inr": round(variance_saved + rescued),
+        "procrastination_tax_saved_inr": round(variance_saved + rescued + delivery_variance),
         "variance_caught_inr": round(variance_saved),
+        "delivery_variance_inr": round(delivery_variance),
         "rescued_bookings_inr": round(rescued),
         "sarvam_voice_cost_inr": round(cost, 4),
         "sarvam_calls": len(tel),
         "p50_latency_ms": _pct(lat, 50),
         "p95_latency_ms": _pct(lat, 95),
+        "ttfa_ms": _pct(ttfa, 50),
+        "ttfa_p50_ms": _pct(ttfa, 50),
+        "sarvam_cost_per_shift_inr": round(cost, 4),
         "loop1_p50_latency_ms": _pct(l1, 50),
         "guardrail_violations": violations,
+        "policy_blocks_caught": int(blocks[0]["n"] or 0) if blocks else 0,
     }
 
 
 def snapshot():
+    maybe_pos_tick()
+    import correction
+    correction.ensure_delivery()
     seed_meta = json.loads(rows("SELECT value FROM meta WHERE key='seed'")[0]["value"])
     outlets = rows("SELECT * FROM outlets")
     tables = rows("SELECT * FROM tables ORDER BY table_id")
@@ -337,29 +348,95 @@ def snapshot():
     stock = rows("""SELECT m.*, p.pos_sold, p.pos_expected_remaining, p.outlet_id AS pos_outlet, s.name AS supplier_name,
                     s.preferred_language AS supplier_language
                     FROM menu_stock m LEFT JOIN mock_pos_sales p ON p.item_id = m.item_id
-                    LEFT JOIN suppliers s ON s.supplier_id = m.supplier_id ORDER BY m.rowid""")
+                    LEFT JOIN suppliers s ON s.supplier_id = m.supplier_id ORDER BY m.item_id""")
+    # Keep the Day 1 board order (hero dishes first) rather than alphabetical item_id.
+    order = ["MB", "PT", "CB", "BC", "C65", "GBR", "MC", "DM", "MD", "FC"]
+    rank = {k: i for i, k in enumerate(order)}
+    stock.sort(key=lambda r: rank.get(r["item_id"], 99))
     feed = rows("SELECT * FROM pos_feed ORDER BY seq DESC LIMIT 1")
     feed_count = rows("SELECT COUNT(*) AS n FROM pos_feed")[0]["n"]
+    pos_note = rows("SELECT value FROM meta WHERE key='pos_note'")
     return {
         "meta": seed_meta,
         "outlets": outlets,
         "tables": tables,
         "menu_stock": stock,
         "pos_feed": {"last_event": feed[0] if feed else None, "events": feed_count,
-                     "note": rows("SELECT value FROM meta WHERE key='pos_note'")[0]["value"]},
+                     "note": pos_note[0]["value"] if pos_note else ""},
         "variance_alerts": rows("SELECT * FROM variance_alerts ORDER BY alert_id"),
         "restock_drafts": rows("SELECT d.*, s.name AS supplier_name, s.contact_person FROM restock_drafts d LEFT JOIN suppliers s ON s.supplier_id=d.supplier_id ORDER BY d.created_at"),
         "reservations": rows("SELECT * FROM reservations"),
         "waitlist": rows("SELECT * FROM waitlist"),
+        "waitlist_drafts": rows("SELECT * FROM waitlist_drafts ORDER BY id DESC"),
+        "escalations": rows("SELECT * FROM escalations ORDER BY created_at DESC"),
+        "policy_audit": rows("SELECT * FROM policy_audit ORDER BY id DESC LIMIT 20"),
+        "causality": rows("SELECT * FROM causality_events ORDER BY id DESC LIMIT 24"),
         "events": rows("SELECT * FROM ops_events ORDER BY id DESC LIMIT 12"),
         "telemetry": rows("SELECT id, loop, source, language, stt_ms, llm_ms, tts_ms, total_ms, cost_inr, created_at FROM call_telemetry ORDER BY id DESC LIMIT 12"),
-        "freshcrate": freshcrate_snapshot(),
-        "telegram_chats": list_telegram_chats(),
+        "delivery": correction.current_delivery(),
         "metrics": metrics(),
     }
 
 
+def persist_version():
+    found = rows("SELECT value FROM meta WHERE key='persist_version'")
+    try:
+        return int(found[0]["value"]) if found else 0
+    except Exception:
+        return 0
+
+
+def set_persist_version(version):
+    with _lock:
+        c = conn()
+        c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('persist_version', ?)", (str(int(version)),))
+        c.commit()
+
+
+def export_blob():
+    with _lock:
+        payload = {}
+        for t in TABLES:
+            payload[t] = rows(f"SELECT * FROM {t}")
+        return payload
+
+
+def import_blob(payload):
+    if not isinstance(payload, dict):
+        raise ValueError("invalid persisted state")
+    with _lock:
+        c = conn()
+        for t in TABLES:
+            # Older shared snapshots predate Telegram chat approvals. Keep those rows.
+            if t not in payload and (t.startswith("telegram_") or t in (
+                "loop2_sessions", "policy_audit", "escalations", "waitlist_drafts", "causality_events",
+            )):
+                continue
+            c.execute(f"DELETE FROM {t}")
+            for row in payload.get(t) or []:
+                cols = list(row.keys())
+                placeholders = ",".join("?" for _ in cols)
+                c.execute(
+                    f"INSERT INTO {t} ({','.join(cols)}) VALUES ({placeholders})",
+                    [row[k] for k in cols],
+                )
+        c.commit()
+
+
+def _ensure_columns():
+    c = conn()
+    cols = {row[1] for row in c.execute("PRAGMA table_info(call_telemetry)").fetchall()}
+    if "ttfa_ms" not in cols:
+        c.execute("ALTER TABLE call_telemetry ADD COLUMN ttfa_ms INTEGER")
+        c.commit()
+
+
 def init():
-    conn()
+    c = conn()
+    c.executescript(SCHEMA)
+    _ensure_columns()
     if not rows("SELECT 1 FROM outlets LIMIT 1"):
         reset_state()
+    else:
+        import correction
+        correction.ensure_delivery()
