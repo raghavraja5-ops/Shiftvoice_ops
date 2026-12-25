@@ -401,6 +401,13 @@ class Notices(Base):
         engine.tick(self.ws)
         self.assertEqual(self.to("meera"), ["A shift is still empty"])
 
+    def test_the_first_messages_share_one_key(self):
+        got = []
+        ts = [threading.Thread(target=lambda: got.append(push.keys()[1])) for _ in range(8)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual((len(got), len(set(got))), (8, 1))
+
     def test_only_real_notification_services_are_accepted(self):
         k = {"p256dh": "a", "auth": "b"}
         for u in ("http://fcm.googleapis.com/x", "https://127.0.0.1/x", "https://evil.example/fcm.googleapis.com", "https://fcm.googleapis.com.evil.example/x", "https://fcm.googleapis.com:8080/x", "https://a@evil.example/"):

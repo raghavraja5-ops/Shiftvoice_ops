@@ -16,7 +16,7 @@ from .store import db
 
 HOSTS = re.compile(r"^(fcm\.googleapis\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|[a-z0-9.-]+\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)$")
 WAIT = 60  # seconds a ringing message is worth delivering
-_q, _started, _rung = queue.Queue(maxsize=500), threading.Event(), {}
+_q, _started, _rung, _one = queue.Queue(maxsize=500), threading.Event(), {}, threading.Lock()
 
 SAY = {
     "en-IN": {"ring": "ShiftVoice is calling", "missed": "You missed a call", "gone": "This call is no longer needed", "covered": "Your shift is covered", "new": "You have a new shift", "changed": "Your shift has changed", "removed": "This shift was removed", "reply": "The manager answered", "yes": "Your advance is approved", "no": "Your advance wasn't approved", "today": "today", "tomorrow": "tomorrow"},
@@ -96,12 +96,13 @@ def keys():
     from cryptography.hazmat.primitives import serialization as ser
     from py_vapid import Vapid
     f = os.path.join(os.path.dirname(os.path.abspath(store.PATH)), "push.pem")
-    if not os.path.exists(f):
-        v = Vapid()
-        v.generate_keys()
-        with open(os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as h:
-            h.write(v.private_pem())
-    v = Vapid.from_file(f)
+    with _one:  # several senders may want it at the same moment the first time
+        if not os.path.exists(f):
+            v = Vapid()
+            v.generate_keys()
+            with open(os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as h:
+                h.write(v.private_pem())
+        v = Vapid.from_file(f)
     pub = v.public_key.public_bytes(ser.Encoding.X962, ser.PublicFormat.UncompressedPoint)
     return v, base64.urlsafe_b64encode(pub).rstrip(b"=").decode()
 
@@ -126,8 +127,9 @@ def drop(p, endpoint):
 def send(pid, msg):
     import requests
     from pywebpush import WebPushException, webpush
-    v, _ = keys()
-    for x in db().rows("select * from push where person=?", pid):
+    phones = db().rows("select * from push where person=?", pid)
+    v = keys()[0] if phones else None
+    for x in phones:
         try:
             webpush({"endpoint": x["endpoint"], "keys": {"p256dh": x["p256dh"], "auth": x["auth"]}}, json.dumps(msg, ensure_ascii=False), vapid_private_key=v,
                     vapid_claims={"sub": os.environ.get("BOT_URL") or "https://localhost"}, ttl=WAIT if msg.get("ring") else 6 * 3600, headers={"urgency": "high"}, timeout=8)
