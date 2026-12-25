@@ -548,6 +548,51 @@
       "status_before": "ok",
       "status_after_loop1": "ok",
       "supplier_id": "SUP-DAIRY"
+    },
+    {
+      "item_id": "PAN",
+      "name": "Paneer",
+      "cuisine": "Kitchen stock",
+      "unit": "kg",
+      "opening_stock": 8,
+      "par_level": 10,
+      "physical_count_before": 8,
+      "physical_count_reported": 8,
+      "price_inr": 320,
+      "margin_tier": "high",
+      "status_before": "low_below_par",
+      "status_after_loop1": "low_below_par",
+      "supplier_id": "SUP-DAIRY"
+    },
+    {
+      "item_id": "MUT",
+      "name": "Mutton",
+      "cuisine": "Kitchen stock",
+      "unit": "kg",
+      "opening_stock": 6,
+      "par_level": 10,
+      "physical_count_before": 6,
+      "physical_count_reported": 6,
+      "price_inr": 680,
+      "margin_tier": "high",
+      "status_before": "low_below_par",
+      "status_after_loop1": "low_below_par",
+      "supplier_id": "SUP-MEAT"
+    },
+    {
+      "item_id": "RICE",
+      "name": "Basmati Rice",
+      "cuisine": "Kitchen stock",
+      "unit": "kg",
+      "opening_stock": 12,
+      "par_level": 15,
+      "physical_count_before": 12,
+      "physical_count_reported": 12,
+      "price_inr": 140,
+      "margin_tier": "medium",
+      "status_before": "low_below_par",
+      "status_after_loop1": "low_below_par",
+      "supplier_id": "SUP-VEG"
     }
   ],
   "mock_pos_sales": {

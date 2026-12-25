@@ -75,6 +75,10 @@
       <button class="secondary" id="unlock">Unlock admin</button>
       <button class="secondary" id="reset">Reset to seed state</button>
     </div>
+    <div class="unlock">
+      <label class="muted" for="lang">Language</label>
+      <select id="lang"></select>
+    </div>
     <div class="muted" id="health">checking…</div>
   </div>
 </header>
@@ -95,6 +99,13 @@
       <textarea id="l1-text" rows="2" placeholder="Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai."></textarea>
       <button class="secondary" id="l1-send-text">Send text note</button>
       <div class="out" id="l1-out">Waiting for a kitchen voice note.</div>
+      <details id="scan-panel">
+        <summary>Scan Delivery Slip (Document AI)</summary>
+        <input id="slip-file" type="file" accept="image/png,image/jpeg,application/pdf,image/webp">
+        <button class="secondary" id="slip-upload">Upload slip</button>
+        <button id="slip-sample">1-click sample FreshCrate Delivery Slip</button>
+        <div class="out" id="slip-out">Upload a kitchen delivery slip or use the FreshCrate sample.</div>
+      </details>
     </div>
     <div class="card">
       <h2>Loop 2 · Live diner call <small>policy engine decides</small></h2>
@@ -141,6 +152,11 @@
         <div id="delivery-drafts"></div>
       </details>
     </div>
+    <div class="card">
+      <h2>Supplier PO <small>Sarvam Translate</small></h2>
+      <div id="restock" class="muted">Restock drafts appear after a kitchen stock count.</div>
+      <button class="secondary" id="restock-translate">Translate supplier message</button>
+    </div>
   </div>
 
   <div>
@@ -185,6 +201,16 @@ let audioQueue = [];
 let playing = null;
 let streamAbort = null;
 let adminUnlocked = false;
+let selectedLang = localStorage.getItem("shiftvoice_lang") || "hi-IN";
+const LANGS = [
+  ["hi-IN","Hindi"],["ta-IN","Tamil"],["kn-IN","Kannada"],["te-IN","Telugu"],["ml-IN","Malayalam"],
+  ["mr-IN","Marathi"],["gu-IN","Gujarati"],["bn-IN","Bengali"],["pa-IN","Punjabi"],["od-IN","Odia"],["en-IN","English"]
+];
+function fillLangs() {
+  $("lang").innerHTML = LANGS.map(([code, name]) => '<option value="' + code + '">' + name + "</option>").join("");
+  $("lang").value = selectedLang;
+}
+function withLang(obj) { return Object.assign({ language: selectedLang }, obj || {}); }
 
 async function api(path, opts) {
   const r = await fetch(path, Object.assign({ credentials: "same-origin" }, opts || {}));
@@ -197,6 +223,7 @@ function postBlob(blob, name, extra) {
   const fd = new FormData();
   fd.append("audio", blob, name);
   fd.append("source", "browser_mic");
+  fd.append("language", selectedLang);
   Object.entries(extra || {}).forEach(([k, v]) => fd.append(k, v));
   return { method: "POST", body: fd };
 }
@@ -245,12 +272,16 @@ function render(s) {
     '<div>' + esc(r.booking_id) + " · " + esc(r.table_id) + " · " + esc(r.slot) + " · " + inr(r.rescued_value_inr) + "</div>"
   ).join("") : '<span class="muted">None yet.</span>';
   $("waitlist").innerHTML = (s.waitlist || []).map(w => '<div class="muted">' + esc(w.waitlist_id) + " · " + esc(w.name) + " · " + esc(w.status) + "</div>").join("");
+  $("restock").innerHTML = (s.restock_drafts || []).length ? s.restock_drafts.map(d =>
+    '<div class="muted">' + esc(d.language) + " · " + esc(d.supplier_name || d.supplier_id) + " · " + esc(d.status) + "</div>" + esc(d.draft_text)
+  ).join("") : '<span class="muted">Restock drafts appear after a kitchen stock count.</span>';
 }
 async function refresh() { try { render(await api("/api/state")); } catch (e) {} refreshTelegram(); }
 async function refreshTelegram() {
   try {
     const data = await api("/api/telegram/chats");
-    $("tg-allowlist").textContent = "Allowlisted chats: " + Number(data.allowlisted_count || 0);
+    $("tg-allowlist").textContent = "Allowlisted chats: " + Number(data.allowlisted_count || 0) +
+      (data.webhook_ready ? " · webhook ready" : (data.last_error ? " · " + data.last_error : ""));
     setTelegram(data);
   } catch (e) { $("tg-allowlist").textContent = "Could not load Telegram status."; }
 }
@@ -310,7 +341,7 @@ async function streamLoop2(body) {
   streamAbort = new AbortController();
   const response = await fetch("/api/loop2/stream", {
     method: "POST", credentials: "same-origin", signal: streamAbort.signal,
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(withLang(body)),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));
@@ -386,6 +417,7 @@ async function streamLoop2Blob(blob) {
   const fd = new FormData();
   fd.append("audio", blob, "call.webm");
   fd.append("source", "browser_mic");
+  fd.append("language", selectedLang);
   if (loop2Session) fd.append("session_id", loop2Session);
   stopAudio();
   streamAbort = new AbortController();
@@ -417,7 +449,7 @@ async function streamLoop2Blob(blob) {
 }
 $("l1-fixture").onclick = async () => loop1(postBlob(await fixture("loop1_demo_browser.webm"), "note.webm"), "Sending demo note…");
 $("l3-fixture").onclick = async () => loop3(postBlob(await fixture("loop3_question_browser.webm"), "question.webm"));
-$("l1-send-text").onclick = () => loop1(postJSON({ transcript: $("l1-text").value || "Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai.", source: "text" }));
+$("l1-send-text").onclick = () => loop1(postJSON(withLang({ transcript: $("l1-text").value || "Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai.", source: "text" })));
 $("l1-midnote").onclick = async () => {
   $("l1-out").textContent = "Applying mid-note correction…";
   try {
@@ -479,7 +511,7 @@ $("l2-waitlist").onclick = async () => {
     render(r.state);
   } catch (e) { $("l2-wait").textContent = "Error: " + e.message; }
 };
-$("l3-send-text").onclick = () => loop3(postJSON({ question: $("l3-text").value || "How's tonight looking?", source: "text" }));
+$("l3-send-text").onclick = () => loop3(postJSON(withLang({ question: $("l3-text").value || "How's tonight looking?", source: "text" })));
 $("judge").onclick = async () => {
   $("l2-out").textContent = "Running the 60-second guided domino…";
   try {
@@ -504,6 +536,37 @@ $("reset").onclick = async () => {
   $("l1-out").textContent = "Waiting for a kitchen voice note.";
   $("l2-out").textContent = "Waiting for a diner call.";
 };
+$("lang").onchange = () => { selectedLang = $("lang").value; localStorage.setItem("shiftvoice_lang", selectedLang); };
+$("slip-sample").onclick = async () => {
+  $("slip-out").textContent = "Scanning sample FreshCrate delivery slip…";
+  try {
+    const r = await api("/api/stockin/scan", postJSON(withLang({ sample: true, source: "sample_slip" })));
+    $("slip-out").textContent = r.event + "\n" + (r.items || []).map(i => i.name + " " + i.physical_count + " " + i.unit + " · par " + i.par_level).join("\n") + "\nDocument AI " + (r.extract_ms || 0) + " ms";
+    render(r.state);
+  } catch (e) { $("slip-out").textContent = "Error: " + e.message; }
+};
+$("slip-upload").onclick = async () => {
+  const file = $("slip-file").files[0];
+  if (!file) { $("slip-out").textContent = "Choose a delivery slip image or PDF first."; return; }
+  $("slip-out").textContent = "Scanning uploaded delivery slip…";
+  try {
+    const fd = new FormData();
+    fd.append("slip", file, file.name);
+    fd.append("language", selectedLang);
+    fd.append("source", "upload_slip");
+    const r = await api("/api/stockin/scan", { method: "POST", body: fd });
+    $("slip-out").textContent = r.event + "\n" + (r.items || []).map(i => i.name + " " + i.physical_count + " " + i.unit).join("\n");
+    render(r.state);
+  } catch (e) { $("slip-out").textContent = "Error: " + e.message; }
+};
+$("restock-translate").onclick = async () => {
+  try {
+    const r = await api("/api/restock/translate", postJSON(withLang({})));
+    $("restock").innerHTML = (r.drafts || []).map(d => '<div class="muted">' + esc(d.language) + " · " + esc(d.translate_ms) + " ms</div>" + esc(d.draft_text)).join("");
+    if (r.state) render(r.state);
+  } catch (e) { $("restock").textContent = "Error: " + e.message; }
+};
+fillLangs();
 health(); refreshAuth(); refresh(); setInterval(refresh, 4000);
 </script>
 </body>

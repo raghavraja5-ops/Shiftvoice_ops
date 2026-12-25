@@ -135,13 +135,35 @@ def _heuristic_updates(text):
     if "koramangala" in t and ("6-top" in t or "6 top" in t or "six top" in t) and "free" in t:
         updates.append({"kind": "table_status", "outlet_id": "koramangala", "zone": "rooftop",
                         "slot": "20:00", "status": "free", "capacity": 6, "count": 2, "scope": "some"})
-    if "mutton biryani" in t and any(w in t for w in ("khatam", "finished", "over", "86")):
+    left = re.search(r"mutton biryani[^\d]{0,24}(\d+(?:\.\d+)?)\s*(?:portions?|left|bacha|than)?", t)
+    if left and "86" not in t[left.start():left.end() + 8]:
         updates.append({"kind": "stock_count", "outlet_id": "indiranagar", "item_id": "MB",
+                        "physical_count": float(left.group(1)), "unit": "portions", "mark_86": False})
+    elif "mutton biryani" in t and any(w in t for w in ("khatam", "finished", "over", "86")):
+        updates.append({"kind": "stock_count", "outlet_id": "indiranagar", "item_id": "MB",
+                        "physical_count": 0, "unit": "portions", "mark_86": True})
+    if ("paneer" in t or "पनीर" in text or "பன்னீர்" in text) and "86" in t:
+        updates.append({"kind": "stock_count", "outlet_id": "indiranagar", "item_id": "PT",
+                        "physical_count": 0, "unit": "kg", "mark_86": True})
+    if ("butter chicken" in t or "बटर चिकन" in text or "பட்டர் சிக்கன்" in text) and "86" in t:
+        updates.append({"kind": "stock_count", "outlet_id": "indiranagar", "item_id": "BC",
                         "physical_count": 0, "unit": "portions", "mark_86": True})
     m = re.search(r"paneer(?: tikka)?[^\d]{0,24}(\d+(?:\.\d+)?)\s*kg", t)
     if m:
         updates.append({"kind": "stock_count", "outlet_id": "indiranagar", "item_id": "PT",
                         "physical_count": float(m.group(1)), "unit": "kg", "mark_86": False})
+    table_num = re.search(r"table\s*#?\s*(\d{1,2})", t)
+    table_id = re.search(r"\b((?:ind|kor)-[ir]\d+)\b", t)
+    if table_num or table_id or "sharma" in t:
+        slot = "20:30" if ("8:30" in t or "20:30" in t) else "20:00"
+        status = "held_walkin" if any(w in t for w in ("hold", "held")) else "booked"
+        updates.append({
+            "kind": "table_status", "outlet_id": "indiranagar", "zone": None, "slot": slot,
+            "status": status, "capacity": None, "count": 1, "scope": "one",
+            "table_number": int(table_num.group(1)) if table_num else None,
+            "table_id": table_id.group(1).upper() if table_id else None,
+            "guest_name": "Sharma" if "sharma" in t else None,
+        })
     return updates
 
 
