@@ -541,6 +541,10 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         pick = lambda v, of: [k for k in of if re.search(rf"\b{k}", v, re.I)]  # noqa: E731
         a = {"name": got.get("NAME"), "name_own": got.get("NAME_OWN") if "NAME" in got else None, "role": next(iter(pick(got.get("ROLE", ""), access.ROLES)), None), "outlet": next(iter(pick(got.get("OUTLET", ""), OUTLETS)), None),
              "station": next(iter(pick(got.get("STATION", ""), STATIONS)), None), "also": pick(got.get("ALSO", ""), STATIONS) or None, "language": got.get("LANGUAGE"), "monthly_pay": int(re.sub(r"\D", "", got.get("PAY", "")) or 0) or None, "stop": got.get("STOP", "").lower().startswith("yes") or None}
+        # Once there's a name, only one they just said can replace it.
+        words = self.lately("user").lower()
+        if self.form.get("name") and not any(x and x.lower() in words for x in (a["name"], (a["name_own"] or "").rstrip("\u0bcd\u094d\u0ccd"))):
+            a["name"] = a["name_own"] = None
         # "பேரு கதிர்" (the name is Kathir) is often heard as one word. பெருமாள் is a real name and stays.
         if m := re.match(r"(?:பே?ெ?ரு?க்(?=க)|(?:பேரு|பேர்|பெயர்|பெர்|பெரு|பேவ்|பேர)\s+)(\S.+)", a["name_own"] or ""):
             a["name_own"] = m[1]

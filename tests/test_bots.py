@@ -758,6 +758,16 @@ class Setup(Base):
             self.assertEqual((got["name_own"], got["name"]), (want, "Perumal" if en == "Perumal" else got["name"]))
             self.assertIn(got["name"].lower(), ("kathir", "perumal"))
 
+    def test_a_name_changes_only_when_one_is_said(self):
+        a = agent.Agent(self.p("meera"), engine.open_talk(self.p("meera")), "person")
+        for said, read, want in (("பேரு கதிர்", "NAME: Kathir\nNAME_OWN: கதிர்", "Kathir"), ("கோரமங்கலா, தமிழ்", "NAME: Katthi\nNAME_OWN: கத்தி\nOUTLET: koramangala", "Kathir"), ("இல்ல, கவின்னு பேரு", "NAME: Kavin\nNAME_OWN: கவின்", "Kavin")):
+            a.hears(said, "ta-IN")
+            replies = [[("text", read)], [("text", "சரிங்க.")]]
+            with mock.patch.object(speech, "stream_chat", lambda *_, **__: iter(replies.pop(0))), mock.patch.object(speech, "spell", return_value=None):
+                list(a.think(threading.Event(), []))
+            self.assertEqual(a.form["name"], want)
+        self.assertEqual((a.form["own"], a.form["outlet"]), ("கவின்", KOR))
+
     def test_the_english_spelling_matches_what_was_said(self):
         for a, b, same in (("Kathir", "Kadir", True), ("Kavin", "Kavitha", False), ("Bala", "Paala", True), ("Manikandan", "Manigandan", True), ("Selvi", "Senthil", False)):
             self.assertEqual(agent.sounds(a) == agent.sounds(b), same, a)
