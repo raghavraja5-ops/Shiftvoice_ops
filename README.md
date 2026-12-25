@@ -2,9 +2,12 @@
 
 **Live Demo: [https://shiftvoice-os.apps.grok.bot](https://shiftvoice-os.apps.grok.bot)**
 
+**Demo Video (90s):** [Watch the 90-second Domino Demo (MP4)](https://github.com/raghavraja5-ops/Shiftvoice_ops/releases/download/v0.2-demo/shiftvoice-domino-demo-90s.mp4)
+![ShiftVoice OS 15-second live Domino demo](docs/demo.gif)
+
 One voice note updates the kitchen, one diner call rescues the table, and the owner hears tonight’s brief before the rush is over.
 
-Brand: **Spice Courtyard — Indiranagar & Koramangala** (100% fictional). Dummy POS and kitchen data only. Front-of-House and Kitchen Ops demo.
+Brand: **Spice Courtyard - Indiranagar & Koramangala** (100% fictional). Dummy POS and kitchen data only. Front-of-House and Kitchen Ops demo.
 
 ## 5 Live Sarvam AI Products
 
@@ -45,9 +48,9 @@ Language catalog: [`GET /api/languages`](https://shiftvoice-os.apps.grok.bot/api
 
 ## The 90-second domino
 
-1. **Lie 1 — Kitchen.** “I’ll update the stock sheet after dinner rush.” Loop 1 takes a Hinglish/Tanglish voice note, marks the named dish 86, and can undo a mid-note correction without writing the same stock row twice.
-2. **Lie 2 — Floor.** “I’ll call that 10-person booking back.” Loop 2 reads the live board, refuses the 86’d dish, blocks a 25% discount, and books Koramangala KOR-R4. The rescued table is worth ₹12,000.
-3. **Lie 3 — Close.** “I’ll check the vendor receipt tomorrow.” Loop 3 speaks the owner brief. The FreshCrate morning check and “Do nahi, ek damaged hai” correction sit in the vendor tab.
+1. **Lie 1 - Kitchen.** “I’ll update the stock sheet after dinner rush.” Loop 1 takes a Hinglish/Tanglish voice note, marks the named dish 86, and can undo a mid-note correction without writing the same stock row twice.
+2. **Lie 2 - Floor.** “I’ll call that 10-person booking back.” Loop 2 reads the live board, refuses the 86’d dish, blocks a 25% discount, and books Koramangala KOR-R4. The rescued table is worth ₹12,000.
+3. **Lie 3 - Close.** “I’ll check the vendor receipt tomorrow.” Loop 3 speaks the owner brief. The FreshCrate morning check and “Do nahi, ek damaged hai” correction sit in the vendor tab.
 
 Judges can tap **Judge 60-Second Guided Mode**. Anyone who opens the public board can run kitchen notes, diner calls, scans, translations, and the guided demo under the shared rate-limit quota. Admin reset stays behind `SHIFTVOICE_PASSCODE`.
 
@@ -125,9 +128,9 @@ Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an a
 
 ## Layout
 
-- `app.py` — Flask server, judge rate limits, admin reset
-- `shiftvoice/policy.py` — Loop 2 policy kernel and streaming turns
-- `shiftvoice/corrections.py` — mid-note undo-and-replace
-- `shiftvoice/normalize.py` — post-STT domain normalization
-- `shiftvoice/loops.py` — Loop 1 and Loop 3
-- `shiftvoice/static/index.html` — voice-first causality board
+- `app.py` - Flask server, judge rate limits, admin reset
+- `shiftvoice/policy.py` - Loop 2 policy kernel and streaming turns
+- `shiftvoice/corrections.py` - mid-note undo-and-replace
+- `shiftvoice/normalize.py` - post-STT domain normalization
+- `shiftvoice/loops.py` - Loop 1 and Loop 3
+- `shiftvoice/static/index.html` - voice-first causality board
