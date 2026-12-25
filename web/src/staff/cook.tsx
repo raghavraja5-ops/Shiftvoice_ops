@@ -1,7 +1,7 @@
 import { CheckCircleIcon, CircleDashedIcon, KeyboardIcon, ListBulletsIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { clock, cn, mmss } from '@/lib/format'
-import { useAction, useNow } from '@/lib/live'
+import { useAction, useNow, useQueue } from '@/lib/live'
 import { useSession, type Reply } from '@/lib/session'
 import type { CheckCard, Stop } from '@/lib/types'
 import { useTalk } from '@/lib/voice'
@@ -14,12 +14,12 @@ import { DishList, DishSheet } from './stock'
 /** The cook's whole app: one button, and what it did. */
 export function CookPage({ leave }: { leave: () => void }) {
   const { s, d } = useSession()
-  const w = WORDS[d.me.lang], a = useAction()
+  const w = WORDS[d.me.lang], a = useAction(), q = useQueue()
   const [reply, setReply] = useState<{ heard?: string; text: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState(false), [typing, setTyping] = useState(false), [dish, setDish] = useState<string | null>(null)
   const show = (r: Reply) => setReply(r)
-  const send = async (what: string | Blob) => { setError(null); a.clear(); await a.run('say', async () => show(await s.say(what))) }
+  const send = async (what: string | Blob) => { setError(null); a.clear(); await q.push(async () => show(await s.say(what))) }
   const talk = useTalk(send, setError)
   const now = useNow()
   const fresh = d.stops.filter(x => x.undo_until && x.undo_until > now), rest = d.stops.filter(x => !fresh.includes(x))
@@ -27,7 +27,7 @@ export function CookPage({ leave }: { leave: () => void }) {
   const last = d.chat.at(-1), ask = last?.card?.kind === 'ask' && last.card.open ? last.card : null
   const dishes = d.menu[d.outlet] ?? [], picked = dishes.find(x => x.id === dish) ?? null
   const idle = !reply && !d.stops.length && !checks.length
-  const phase = a.busy === 'say' ? 'thinking' : talk.phase
+  const phase = q.busy ? 'thinking' : talk.phase
   return (
     <div lang={d.me.lang} className="mx-auto flex h-dvh max-w-xl flex-col">
       <header className="pt-safe shrink-0"><div className="flex h-15 items-center justify-between gap-3 px-3"><OutletMenu /><AccountMenu leave={leave} /></div><Offline /></header>
@@ -45,7 +45,7 @@ export function CookPage({ leave }: { leave: () => void }) {
         </div>
       </main>
       <footer className="pb-safe shrink-0 px-4 pt-2">
-        <Problem className="mb-3 justify-center text-center">{error ?? a.error}</Problem>
+        <Problem className="mb-3 justify-center text-center">{error ?? q.error ?? a.error}</Problem>
         <div className="flex items-center justify-around">
           <IconButton label={w.list} className="size-13 bg-surface shadow-card" onClick={() => setMenu(true)}><ListBulletsIcon weight="bold" className="size-6" /></IconButton>
           <Mic big talk={talk} label={w.hold} />

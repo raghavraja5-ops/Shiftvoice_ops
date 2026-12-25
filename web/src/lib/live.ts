@@ -68,3 +68,16 @@ export function useAction() {
   }
   return { busy, error, run, clear: () => setError(null) }
 }
+
+/** Things said one after another. Each waits for the one before, so nothing a person says is ever dropped. */
+export function useQueue() {
+  const tail = useRef<Promise<unknown>>(Promise.resolve())
+  const [waiting, setWaiting] = useState(0), [error, setError] = useState<string | null>(null)
+  const push = (f: () => Promise<unknown>) => {
+    setWaiting(n => n + 1); setError(null)
+    const done = tail.current.then(async () => { try { await f(); return true } catch (e) { setError(message(e)); return false } finally { setWaiting(n => n - 1) } })
+    tail.current = done
+    return done
+  }
+  return { busy: waiting > 0, error, push, clear: () => setError(null) }
+}

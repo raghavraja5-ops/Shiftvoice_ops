@@ -22,11 +22,13 @@ export function Mic({ talk, label, big, className }: { talk: Talk; label: string
 }
 
 /** Type or talk. The microphone turns into a send button once there is something typed. */
-export function Composer({ talk, placeholder, onSend, holdLabel, sendLabel = 'Send' }: { talk: Talk; placeholder: string; onSend: (text: string) => void; holdLabel: string; sendLabel?: string }) {
+export function Composer({ talk, placeholder, onSend, holdLabel, sendLabel = 'Send' }: { talk: Talk; placeholder: string; onSend: (text: string) => Promise<boolean>; holdLabel: string; sendLabel?: string }) {
   const [text, setText] = useState('')
+  // If it couldn't be sent, the words go back in the box.
+  const submit = async (t: string) => { setText(''); if (!await onSend(t)) setText(now => now || t) }
   const say = { idle: null, starting: 'Turning on the microphone', listening: 'Listening. Let go to send.', thinking: 'One moment' }[talk.phase]
   return (
-    <form onSubmit={e => { e.preventDefault(); const t = text.trim(); if (t && talk.phase !== 'thinking') { onSend(t); setText('') } }} className="flex items-center gap-1.5 rounded-full bg-raised p-1.5 pl-4 shadow-float">
+    <form onSubmit={e => { e.preventDefault(); const t = text.trim(); if (t) void submit(t) }} className="flex items-center gap-1.5 rounded-full bg-raised p-1.5 pl-4 shadow-float">
       <input value={text} onChange={e => setText(e.target.value)} placeholder={say ?? placeholder} aria-label={placeholder} maxLength={300} enterKeyHint="send" autoComplete="off" disabled={!!say}
         className="h-11 min-w-0 flex-1 bg-transparent text-base placeholder:text-ink-3 focus-visible:outline-none" />
       {text.trim() ? <IconButton type="submit" label={sendLabel} className="bg-brand text-on-brand hover:bg-brand-press hover:text-on-brand"><PaperPlaneRightIcon weight="fill" className="size-5" /></IconButton> : <Mic talk={talk} label={holdLabel} />}

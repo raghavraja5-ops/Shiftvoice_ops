@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/format'
-import { useAction } from '@/lib/live'
-import { useSession, type Reply } from '@/lib/session'
+import { useAction, useQueue } from '@/lib/live'
+import { useSession } from '@/lib/session'
 import type { Message } from '@/lib/types'
 import { useTalk } from '@/lib/voice'
 import { Badge, Button, Problem } from '@/ui/base'
@@ -21,29 +21,34 @@ export const Typing = () => <div role="status" aria-label="Thinking" className="
 
 export function AskPage() {
   const { s, d } = useSession()
-  const a = useAction(), end = useRef<HTMLDivElement>(null)
-  const [pending, setPending] = useState<string | null>(null)
-  const send = async (what: string | Blob) => { a.clear(); setPending(typeof what === 'string' ? what : null); await a.run('say', () => s.say(what) as Promise<Reply>); setPending(null) }
+  const q = useQueue(), end = useRef<HTMLDivElement>(null)
+  const [pending, setPending] = useState<string[]>([])
+  const send = async (what: string | Blob) => {
+    setMicError(null)
+    if (typeof what === 'string') setPending(p => [...p, what])
+    const ok = await q.push(() => s.say(what))
+    if (typeof what === 'string') setPending(p => p.slice(1))
+    return ok
+  }
   const [micError, setMicError] = useState<string | null>(null)
-  const talk = useTalk(send, setMicError)
-  const busy = a.busy === 'say'
+  const talk = useTalk(async clip => { await send(clip) }, setMicError)
   const last = d.chat.at(-1)?.id
-  useLayoutEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [last, pending, busy])
+  useLayoutEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [last, pending.length, q.busy])
   return (
     <div className="mx-auto flex min-h-[calc(100dvh-8.25rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))] max-w-2xl flex-col lg:min-h-[calc(100dvh-2.5rem)]">
       <h1 className="sr-only">Ask</h1>
       <div className="flex-1 pb-6">
-        {!d.chat.length && !pending ? (
+        {!d.chat.length && !pending.length ? (
           <div className="grid gap-5 pt-[12dvh]">
             <p className="text-2xl font-semibold text-balance">Hi {d.me.name}. What do you need?</p>
             <div className="grid justify-items-start gap-2">{TRY[d.me.role].map(t => <Button key={t} className="h-auto min-h-11 py-2 text-left font-medium whitespace-normal" onClick={() => void send(t)}>{t}</Button>)}</div>
           </div>
-        ) : <div role="log" aria-label="Conversation" className="grid gap-3 pt-2">{d.chat.map(m => <Line key={m.id} m={m} />)}{pending && <Bubble me>{pending}</Bubble>}{busy && <Typing />}</div>}
+        ) : <div role="log" aria-label="Conversation" className="grid gap-3 pt-2">{d.chat.map(m => <Line key={m.id} m={m} />)}{pending.map((t, i) => <Bubble key={i + t} me>{t}</Bubble>)}{q.busy && <Typing />}</div>}
         <div ref={end} className="scroll-mb-40" />
       </div>
       <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 grid gap-2 bg-canvas pt-2 pb-3 lg:bottom-0 lg:pb-6">
-        <Problem className="px-2">{a.error ?? micError}</Problem>
-        <Composer talk={talk} placeholder="Ask or tell ShiftVoice" holdLabel="Hold to talk" onSend={t => { setMicError(null); void send(t) }} />
+        <Problem className="px-2">{q.error ?? micError}</Problem>
+        <Composer talk={talk} placeholder="Ask or tell ShiftVoice" holdLabel="Hold to talk" onSend={send} />
       </div>
     </div>
   )
