@@ -17,6 +17,7 @@ if HERE not in sys.path:
 import correction
 import corrections
 import demo
+import languages
 import sarvam
 import state
 from normalize import clean_brief_script, normalize_transcript
@@ -48,16 +49,22 @@ Each update is one of:
  "status":"free"|"booked"|"occupied"|"held_walkin"|"blocked",
  "capacity": <seats per table as integer, e.g. 6 for a 6-top, or null>,
  "count": <how many such tables, integer, or null>,
- "scope": "zone_all" if the whole outlet/zone is full or free, else "some"}
+   "scope": "zone_all" if the whole outlet/zone is full or free, else "some",
+ "table_id": <IND-R3 or null>, "table_number": <integer or null>, "guest_name": <guest or null>}
    "full"/"no tables" => status "booked". "free"/"available"/"khali" => status "free".
    If a slot is mentioned once (e.g. "for 8 PM") and a later table phrase has no time, reuse that slot.
-   8 PM = "20:00", 7:30 PM = "19:30", 9:15 PM = "21:15".
+   8 PM = "20:00", 7:30 PM = "19:30", 8:30 PM = "20:30", 9:15 PM = "21:15".
+   Use scope "zone_all" ONLY when the manager explicitly says all tables / sab tables / ellam tables / full outlet / entire rooftop or indoor.
+   If the note names Table 7, table 3, or IND-R3, set table_number or table_id and change exactly one table.
+   If a guest party is named (Sharma party), set guest_name and hold exactly one table.
 2. Stock update:
 {"kind":"stock_count","outlet_id":"indiranagar"|"koramangala"|null,"item_id": <id from the menu list>,
  "physical_count": <number>, "unit": <unit or null>, "mark_86": true if finished/zero, else false}
    A finished dish => physical_count 0 and mark_86 true.
    If the note names no outlet for stock, use null.
    "Paneer" on its own means Paneer Tikka.
+   If the manager cancels a dish mid-note (mat karo, nahi, vendam, venam, don't, skip, cancel, wait, sorry, actually,
+   मत करो, नहीं, வேண்டாம், வேணாம்) or says only/sirf/mattum/सिर्फ/மட்டும் one dish, do NOT emit an 86 update for the cancelled dish.
 
 Menu items (item_id: name, unit):
 """
@@ -140,7 +147,7 @@ def _int_or_none(v):
         return None
 
 
-def apply_updates(updates, source, transcript):
+def apply_updates(updates, source, transcript, language=None):
     """Deterministically validate + apply extracted updates. Returns the applied result."""
     applied, rejected, table_changes, touched_items = [], [], [], []
     last_slot = None
@@ -164,16 +171,45 @@ def apply_updates(updates, source, transcript):
                 zone = u.get("zone") if u.get("zone") in ZONES else None
                 cap = _int_or_none(u.get("capacity"))
                 count = _int_or_none(u.get("count"))
+                table_id = (u.get("table_id") or "").strip().upper() or None
+                table_number = _int_or_none(u.get("table_number"))
+                guest_name = (u.get("guest_name") or "").strip() or None
+                scope = u.get("scope")
                 q = ("SELECT t.table_id, t.zone, t.capacity, s.status FROM tables t "
                      "JOIN table_slots s ON s.table_id=t.table_id WHERE t.outlet_id=? AND s.slot=?")
                 args = [oid, slot]
-                if zone:
+                if table_id:
+                    q += " AND t.table_id=?"; args.append(table_id)
+                elif zone:
                     q += " AND t.zone=?"; args.append(zone)
-                if cap:
+                if cap and not table_id:
                     q += " AND t.capacity=?"; args.append(cap)
                 q += " ORDER BY t.table_id"
                 cand = state.rows(q, args)
-                if count and status == "free":
+                if table_number and not table_id:
+                    ordered = state.rows(
+                        "SELECT t.table_id, t.zone, t.capacity, s.status FROM tables t "
+                        "JOIN table_slots s ON s.table_id=t.table_id WHERE t.outlet_id=? AND s.slot=? "
+                        "ORDER BY t.table_id",
+                        (oid, slot),
+                    )
+                    if 1 <= table_number <= len(ordered):
+                        cand = [ordered[table_number - 1]]
+                    else:
+                        rejected.append({"update": u, "reason": "unknown table number"}); continue
+                explicit_all = corrections.explicit_all_tables(transcript) or scope == "zone_all" and (
+                    corrections.explicit_all_tables(transcript) or bool(zone)
+                )
+                if not table_id and not table_number:
+                    if guest_name or scope == "one" or (count == 1 and not explicit_all):
+                        free = [row for row in cand if row["status"] == "free"] or cand
+                        cand = free[:1]
+                    elif not explicit_all and not zone and not cap and not count:
+                        rejected.append({"update": u, "reason": "table target required"}); continue
+                    elif count and status == "free":
+                        cand = sorted(cand, key=lambda r: (r["status"] != "free", r["table_id"]))[:count]
+                        cand = sorted(cand, key=lambda r: r["table_id"])
+                elif count and status == "free" and not table_id and not table_number:
                     cand = sorted(cand, key=lambda r: (r["status"] != "free", r["table_id"]))[:count]
                     cand = sorted(cand, key=lambda r: r["table_id"])
                 if not cand:
@@ -189,7 +225,9 @@ def apply_updates(updates, source, transcript):
                     table_changes.append({"table_id": t["table_id"], "slot": slot, "from": t["status"], "to": status,
                                           "capacity": t["capacity"], "zone": t["zone"], "outlet_id": oid})
                 applied.append({"kind": "table_status", "outlet_id": oid, "zone": zone, "slot": slot, "status": status,
-                                "tables": [t["table_id"] for t in cand], "changed": changed})
+                                "tables": [t["table_id"] for t in cand], "changed": changed,
+                                "table_id": cand[0]["table_id"] if len(cand) == 1 else None,
+                                "guest_name": guest_name})
             elif kind == "stock_count":
                 iid = str(u.get("item_id") or "").upper()
                 if iid not in menu:
@@ -225,7 +263,7 @@ def apply_updates(updates, source, transcript):
         c.commit()
 
     variance = reconcile_pos(touched_items)
-    drafts = draft_restocks(touched_items)
+    drafts = draft_restocks(touched_items, language=language)
     result = {"applied": applied, "rejected": rejected, "table_changes": table_changes,
               "variance_alerts": variance, "restock_drafts": drafts}
     state.log_event("loop1", source, transcript, {"applied": applied, "rejected": rejected,
@@ -268,24 +306,49 @@ def reconcile_pos(item_ids):
     return out
 
 
+def _english_draft(sup, item, outlet_id, qty):
+    place = _outlet_name(outlet_id)
+    return (
+        f"Hi {sup['contact_person']}, please send {qty} {item['unit']} of {item['name']} "
+        f"tomorrow morning. Spice Courtyard, {place}. Kindly confirm."
+    )
+
+
 def _generic_draft(sup, item, outlet_id):
     need = max(item["par_level"] * 1.5 - item["physical_count"], item["par_level"])
     qty = int(round(need))
-    unit = item["unit"]
-    place = _outlet_name(outlet_id)
-    lang = sup["preferred_language"]
-    if lang == "ta-IN":
-        txt = f"{sup['contact_person']} அண்ணா, நாளை காலைக்கு {item['name']} {qty} {unit} வேணும். ஸ்பைஸ் கோர்ட்யார்ட், {place}. Confirm பண்ணுங்க."
-    elif lang == "hi-IN":
-        txt = f"{sup['contact_person']} जी, कल सुबह के लिए {item['name']} {qty} {unit} भेज दीजिए। स्पाइस कोर्टयार्ड, {place}। कृपया कन्फर्म करें।"
-    elif lang == "kn-IN":
-        txt = f"{sup['contact_person']} ಅವರೇ, ನಾಳೆ ಬೆಳಗ್ಗೆಗೆ {item['name']} {qty} {unit} ಬೇಕು. ಸ್ಪೈಸ್ ಕೋರ್ಟ್‌ಯಾರ್ಡ್, {place}. ದಯವಿಟ್ಟು ಕನ್ಫರ್ಮ್ ಮಾಡಿ."
-    else:
-        txt = f"Hi {sup['contact_person']}, please send {qty} {unit} of {item['name']} tomorrow morning. Spice Courtyard, {place}. Kindly confirm."
-    return qty, txt
+    return qty, _english_draft(sup, item, outlet_id, qty)
 
 
-def draft_restocks(item_ids, outlet_id=DEFAULT_STOCK_OUTLET):
+def translate_restock_text(text, target_language):
+    target = languages.normalize_code(target_language, default="en-IN")
+    if target == "en-IN" or not (text or "").strip():
+        return {
+            "translated_text": text,
+            "translate_ms": 0,
+            "cost_inr": 0.0,
+            "model": "source-en",
+            "target_language_code": target,
+        }
+    if not demo.live_mode():
+        return {
+            "translated_text": text,
+            "translate_ms": 1,
+            "cost_inr": 0.0,
+            "model": "demo-translate",
+            "target_language_code": target,
+        }
+    result = sarvam.translate(text, target_language_code=target, source_language_code="en-IN")
+    return {
+        "translated_text": result["translated_text"],
+        "translate_ms": result["ms"],
+        "cost_inr": result["cost_inr"],
+        "model": result["model"],
+        "target_language_code": target,
+    }
+
+
+def draft_restocks(item_ids, outlet_id=DEFAULT_STOCK_OUTLET, language=None):
     """Draft supplier restock messages for items below par. Drafts only; a human taps send."""
     out = []
     with state._lock:
@@ -298,24 +361,36 @@ def draft_restocks(item_ids, outlet_id=DEFAULT_STOCK_OUTLET):
                 continue
             sup = state.rows("SELECT * FROM suppliers WHERE supplier_id=?", (m["supplier_id"],))[0]
             if (sup["supplier_id"], iid) in SEED_DRAFTS:
-                txt = SEED_DRAFTS[(sup["supplier_id"], iid)]
                 qty = 15 if iid == "MB" else 6
             else:
-                qty, txt = _generic_draft(sup, m, outlet_id)
+                qty, _unused = _generic_draft(sup, m, outlet_id)
+            source = _english_draft(sup, m, outlet_id, qty)
+            target = languages.normalize_code(language or sup["preferred_language"], default="en-IN")
+            translated = translate_restock_text(source, target)
+            txt = translated["translated_text"]
             did = f"RS-{outlet_id[:3].upper()}-{iid}"
             c.execute("""INSERT OR REPLACE INTO restock_drafts (draft_id, outlet_id, item_id, supplier_id, language, channel,
                          quantity, draft_text, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                      (did, outlet_id, iid, sup["supplier_id"], sup["preferred_language"], sup["channel"], qty, txt,
+                      (did, outlet_id, iid, sup["supplier_id"], target, sup["channel"], qty, txt,
                        "draft_pending_manager_send", state.now_ist()))
-            out.append({"draft_id": did, "supplier_id": sup["supplier_id"], "supplier_name": sup["name"], "item_id": iid,
-                        "language": sup["preferred_language"], "channel": sup["channel"], "draft_text": txt,
-                        "status": "draft_pending_manager_send"})
+            draft = {"draft_id": did, "supplier_id": sup["supplier_id"], "supplier_name": sup["name"], "item_id": iid,
+                     "language": target, "channel": sup["channel"], "draft_text": txt,
+                     "source_text": source, "translate_ms": translated["translate_ms"],
+                     "translate_model": translated["model"],
+                     "status": "draft_pending_manager_send"}
+            out.append(draft)
+            state.log_causality(
+                "Supplier PO",
+                f"Restock draft {iid} → {target} · {translated['translate_ms']} ms",
+                draft,
+                badge="Translate",
+            )
         c.commit()
     return out
 
 
 def run_loop1(audio=None, filename="note.webm", content_type="audio/webm", transcript=None,
-              source="browser_mic", stt_mode="codemix"):
+              source="browser_mic", stt_mode="codemix", language=None):
     t0 = time.perf_counter()
     stt = None
     sample = not demo.live_mode()
@@ -323,7 +398,10 @@ def run_loop1(audio=None, filename="note.webm", content_type="audio/webm", trans
         if sample:
             stt = demo.transcribe_or_explain(audio, filename=filename)
         else:
-            stt = sarvam.transcribe(audio, filename=filename, content_type=content_type, mode=stt_mode)
+            stt = sarvam.transcribe(
+                audio, filename=filename, content_type=content_type, mode=stt_mode,
+                language_code=languages.normalize_code(language, default="unknown") if language else "unknown",
+            )
         transcript = stt["transcript"]
     if not transcript or not transcript.strip():
         raise ValueError("No speech detected in the voice note")
@@ -340,8 +418,9 @@ def run_loop1(audio=None, filename="note.webm", content_type="audio/webm", trans
             )
     else:
         updates, llm = extract_updates(extract_text)
+    updates = corrections.refine_updates(updates, transcript)
     updates, collapsed = corrections.collapse_updates(updates)
-    result = apply_updates(updates, source, transcript)
+    result = apply_updates(updates, source, transcript, language=language)
     superseded = list(resolved.get("superseded") or [])
     superseded.extend(
         (item.get("item_id") or item.get("kind") or "action") for item in collapsed if isinstance(item, dict)
@@ -400,21 +479,11 @@ def run_loop1(audio=None, filename="note.webm", content_type="audio/webm", trans
 
 # ---------------- Loop 3: founder spoken brief ----------------
 
-LANG_NAMES = {"ta-IN": "Tamil, code-mixed with English is fine, the way a Bengaluru restaurant owner speaks",
-              "hi-IN": "Hindi, Hinglish is fine", "kn-IN": "Kannada, code-mixed with English is fine",
-              "en-IN": "Indian English"}
+LANG_NAMES = dict(languages.LANG_PROMPT)
 
 
-def detect_language(text, stt_lang=None):
-    if re.search(r"[\u0B80-\u0BFF]", text or ""):
-        return "ta-IN"
-    if re.search(r"[\u0C80-\u0CFF]", text or ""):
-        return "kn-IN"
-    if re.search(r"[\u0900-\u097F]", text or ""):
-        return "hi-IN"
-    if stt_lang in LANG_NAMES:
-        return stt_lang
-    return "en-IN"
+def detect_language(text, stt_lang=None, preferred=None):
+    return languages.detect_from_text(text, stt_lang, preferred)
 
 
 def brief_facts():
@@ -482,13 +551,19 @@ def run_loop3(audio=None, filename="question.webm", content_type="audio/webm", q
         if sample:
             stt = demo.transcribe_or_explain(audio, filename=filename)
         else:
-            stt = sarvam.transcribe(audio, filename=filename, content_type=content_type, mode="transcribe")
+            stt = sarvam.transcribe(
+                audio, filename=filename, content_type=content_type, mode="transcribe",
+                language_code=languages.normalize_code(language, default="unknown") if language else "unknown",
+            )
         question = stt["transcript"]
     question = clean_brief_script(normalize_transcript(question or "How's tonight looking?")).strip()
-    if language in LANG_NAMES and re.search(r"[\u0B80-\u0BFF\u0C80-\u0CFF\u0900-\u097F]", question):
-        lang = language
-    elif re.search(r"[\u0B80-\u0BFF\u0C80-\u0CFF\u0900-\u097F]", question):
-        lang = detect_language(question, (stt or {}).get("language_code"))
+    preferred = languages.normalize_code(language, default="") if language else ""
+    if preferred and preferred != "en-IN":
+        lang = preferred
+    elif preferred == "en-IN" and not re.search(r"[^\x00-\x7F]", question):
+        lang = "en-IN"
+    elif re.search(r"[^\x00-\x7F]", question):
+        lang = detect_language(question, (stt or {}).get("language_code"), preferred or None)
     else:
         # A Latin-script English question stays English. Do not transliterate it.
         lang = "en-IN"

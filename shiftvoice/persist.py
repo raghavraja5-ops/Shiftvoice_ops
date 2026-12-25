@@ -47,6 +47,17 @@ def ensure_schema():
               created_at timestamptz NOT NULL DEFAULT now()
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS shiftvoice_quota (
+              id bigserial PRIMARY KEY,
+              bucket text NOT NULL,
+              hit_at timestamptz NOT NULL DEFAULT now()
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS shiftvoice_quota_bucket_hit
+              ON shiftvoice_quota (bucket, hit_at)
+        """)
         conn.commit()
     _ready = True
 
@@ -69,6 +80,7 @@ def pull():
         if int(version) > state.persist_version() or not state.rows("SELECT 1 FROM outlets LIMIT 1"):
             state.import_blob(payload)
             state.set_persist_version(int(version))
+        state.ensure_kitchen_stock()
 
 
 def push(force=False):
@@ -93,6 +105,32 @@ def push(force=False):
             )
             pg.commit()
         state.set_persist_version(version)
+
+
+def allow_quota(bucket, window_s, limit):
+    """Shared quota across published instances. Falls back to local SQLite."""
+    if not enabled():
+        return state.allow_quota(bucket, window_s, limit)
+    ensure_schema()
+    window_s = float(window_s)
+    limit = int(limit)
+    with _lock:
+        with _connect() as pg:
+            pg.execute(
+                "DELETE FROM shiftvoice_quota WHERE hit_at < now() - (%s * interval '1 second')",
+                (window_s,),
+            )
+            row = pg.execute(
+                """SELECT COUNT(*) FROM shiftvoice_quota
+                   WHERE bucket = %s AND hit_at >= now() - (%s * interval '1 second')""",
+                (bucket, window_s),
+            ).fetchone()
+            if int(row[0]) >= limit:
+                pg.commit()
+                return False
+            pg.execute("INSERT INTO shiftvoice_quota (bucket) VALUES (%s)", (bucket,))
+            pg.commit()
+            return True
 
 
 def mutate(fn, *args, **kwargs):

@@ -30,14 +30,21 @@ class PasscodeGateTests(unittest.TestCase):
         cls.client = app.test_client()
 
     def setUp(self):
+        self._prev_passcode = os.environ.get("SHIFTVOICE_PASSCODE")
         os.environ.pop("SHIFTVOICE_PASSCODE", None)
         os.environ.pop("SHIFTVOICE_RATE_LOOP", None)
         state.reset_state()
         self.client.post("/api/auth/lock")
 
     def tearDown(self):
-        os.environ.pop("SHIFTVOICE_PASSCODE", None)
+        if self._prev_passcode is None:
+            os.environ.pop("SHIFTVOICE_PASSCODE", None)
+        else:
+            os.environ["SHIFTVOICE_PASSCODE"] = self._prev_passcode
         os.environ.pop("SHIFTVOICE_RATE_LOOP", None)
+        os.environ.pop("SHIFTVOICE_RATE_LOOP_GLOBAL", None)
+        os.environ.pop("SHIFTVOICE_RATE_LOOP_HOUR", None)
+        state.clear_quota()
 
     def test_judge_actions_work_without_passcode(self):
         loop1 = self.client.post("/api/loop1", json={
@@ -59,6 +66,10 @@ class PasscodeGateTests(unittest.TestCase):
         self.assertEqual(wrong.status_code, 401)
         unlocked = self.client.post("/api/auth/unlock", json={"passcode": PASSCODE})
         self.assertEqual(unlocked.status_code, 200)
+        import auth
+        self.assertTrue(auth.passcode_matches(PASSCODE))
+        self.assertFalse(auth.passcode_matches("nope"))
+        self.assertGreaterEqual(auth._PASSCODE_ROUNDS, 100000)
         reset = self.client.post("/api/reset", headers={"Sec-Fetch-Site": "same-origin"})
         self.assertEqual(reset.status_code, 200)
         header = self.client.post("/api/reset", headers={"X-ShiftVoice-Passcode": PASSCODE})
@@ -69,6 +80,16 @@ class PasscodeGateTests(unittest.TestCase):
         first = self.client.post("/api/loop2/barge-in", json={"latency_ms": 4}, headers={"X-ShiftVoice-Session": "rate-test"})
         second = self.client.post("/api/loop2/barge-in", json={"latency_ms": 4}, headers={"X-ShiftVoice-Session": "rate-test"})
         third = self.client.post("/api/loop2/barge-in", json={"latency_ms": 4}, headers={"X-ShiftVoice-Session": "rate-test"})
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(third.status_code, 429)
+
+    def test_global_quota_blocks_distributed_loop_flood(self):
+        os.environ["SHIFTVOICE_RATE_LOOP_GLOBAL"] = "2"
+        os.environ["SHIFTVOICE_RATE_LOOP_HOUR"] = "20"
+        first = self.client.post("/api/loop2/barge-in", json={"latency_ms": 4}, headers={"X-ShiftVoice-Session": "quota-a"})
+        second = self.client.post("/api/loop2/barge-in", json={"latency_ms": 4}, headers={"X-ShiftVoice-Session": "quota-b"})
+        third = self.client.post("/api/loop2/barge-in", json={"latency_ms": 4}, headers={"X-ShiftVoice-Session": "quota-c"})
         self.assertEqual(first.status_code, 200)
         self.assertEqual(second.status_code, 200)
         self.assertEqual(third.status_code, 429)

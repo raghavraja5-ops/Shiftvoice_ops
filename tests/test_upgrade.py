@@ -77,8 +77,8 @@ class UpgradeTests(unittest.TestCase):
         self.assertLess(done["ttfa_ms"], 1400)
         first = next(event for event in events if event["event"] == "audio")
         words = [part for part in first["text"].split() if part]
-        self.assertGreaterEqual(len(words), 8)
-        self.assertLessEqual(len(words), 10)
+        self.assertGreaterEqual(len(words), 5)
+        self.assertLessEqual(len(words), 7)
         self.assertIn(first["text"][-1], ".!?")
         self.assertIn("KOR-R4", done["reply_text"])
         self.assertLessEqual(done["ttfa_ms"], done["timing"]["total_ms"])
