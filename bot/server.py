@@ -236,7 +236,8 @@ def hung(ws):
 def live():
     if (request.headers.get("Origin") or "").split("://")[-1] not in ("", request.host) + tuple(x.split("://")[-1] for x in [os.environ.get("BOT_URL", "").rstrip("/")] if x):
         raise Bad("Not allowed.", 403)
-    ws, p = simple_websocket.Server.accept(request.environ, ping_interval=20), None
+    # The line above is the check. Behind a proxy the library can't tell our own https address, so it's given the one just approved.
+    ws, p = simple_websocket.Server.accept(request.environ, ping_interval=20, max_message_size=1 << 16, cors_allowed_origins=request.headers.get("Origin")), None
 
     def no(text):
         ws.send(json.dumps({"t": "err", "text": text, "fatal": True}))

@@ -159,6 +159,15 @@ class Access(Base):
     def test_no_sign_in_no_data(self):
         self.assertEqual(self.web.get("/api/state").status_code, 401)
 
+    def test_calls_from_another_website_are_refused(self):
+        ws = {"Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Key": "x", "Sec-WebSocket-Version": "13"}
+        with mock.patch.dict(os.environ, BOT_URL="https://shift.example"), mock.patch.object(server.simple_websocket.Server, "accept", side_effect=ValueError("let in")):
+            r = self.web.get("/api/live", base_url="ws://localhost", headers={**ws, "Origin": "https://evil.example"})
+            self.assertEqual(r.status_code, 403)
+            with self.assertRaisesRegex(ValueError, "let in"):
+                server.app.testing = True
+                self.web.get("/api/live", base_url="ws://localhost", headers={**ws, "Origin": "https://shift.example"})
+
     def test_calls_people_start_stay_private(self):
         c = engine.open_talk(self.p("ramesh"))
         engine.line(c["id"], "them", "private words")
