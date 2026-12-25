@@ -1,0 +1,143 @@
+@import "tailwindcss";
+@import "@fontsource-variable/hanken-grotesk";
+@import "@fontsource-variable/anek-devanagari";
+@import "@fontsource-variable/anek-tamil";
+@import "@fontsource-variable/anek-kannada";
+
+@theme inline {
+  --font-sans: "Hanken Grotesk Variable", "Anek Devanagari Variable", "Anek Tamil Variable", "Anek Kannada Variable", system-ui, sans-serif;
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-fill: var(--fill);
+  --color-fill-strong: var(--fill-strong);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-brand: var(--brand);
+  --color-brand-press: var(--brand-press);
+  --color-on-brand: var(--on-brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-ink: var(--brand-ink);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-bad-solid: var(--bad-solid);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --shadow-card: var(--card-shadow);
+  --shadow-float: var(--float-shadow);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.3125rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.125rem;
+  --text-3xl: 2.75rem;
+  --text-3xl--line-height: 3rem;
+}
+
+:root {
+  color-scheme: light;
+  --canvas: #f5f6f5;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --fill: #e9ecea;
+  --fill-strong: #dde2df;
+  --line: #e4e7e5;
+  --line-strong: #8b938e;
+  --ink: #141816;
+  --ink-2: #505953;
+  --ink-3: #646d67;
+  --brand: #0f5a3c;
+  --brand-press: #0b482f;
+  --on-brand: #ffffff;
+  --brand-soft: #e4f0ea;
+  --brand-ink: #0f5a3c;
+  --bad: #b3261e;
+  --bad-soft: #fcebe9;
+  --bad-solid: #b3261e;
+  --warn: #845300;
+  --warn-soft: #fbf0dc;
+  --card-shadow: 0 0 0 1px rgb(20 24 22 / 0.05), 0 1px 2px rgb(20 24 22 / 0.04);
+  --float-shadow: 0 0 0 1px rgb(20 24 22 / 0.06), 0 8px 24px rgb(20 24 22 / 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --canvas: #111412;
+    --surface: #1a1e1b;
+    --raised: #222724;
+    --fill: #262b28;
+    --fill-strong: #323834;
+    --line: #2a302c;
+    --line-strong: #737c76;
+    --ink: #f1f4f2;
+    --ink-2: #b1bab4;
+    --ink-3: #969f99;
+    --brand: #5fc795;
+    --brand-press: #7ad4a9;
+    --on-brand: #06200f;
+    --brand-soft: #18352a;
+    --brand-ink: #7ad4a9;
+    --bad: #ff9a90;
+    --bad-soft: #3b1f1c;
+    --bad-solid: #ff9a90;
+    --warn: #eebd62;
+    --warn-soft: #352a15;
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 0.06);
+    --float-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 8px 24px rgb(0 0 0 / 0.5);
+  }
+}
+
+@layer base {
+  * { -webkit-tap-highlight-color: transparent; border-color: var(--line); }
+  html { background: var(--canvas); overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+  body { background: var(--canvas); color: var(--ink); font-size: 1rem; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  #root { isolation: isolate; }
+  h1, h2, h3 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+  /* Indian scripts carry marks above and below the line. */
+  :lang(hi) h1, :lang(ta) h1, :lang(kn) h1 { line-height: 1.4; }
+  button, a, [role="button"], [role="tab"], [role="radio"], label { touch-action: manipulation; }
+  button, [role="tab"], [role="radio"] { user-select: none; -webkit-user-select: none; cursor: pointer; }
+  button:disabled { cursor: default; }
+  input, textarea { font-size: 1rem; }
+  :focus { outline: none; }
+  :focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+}
+
+
+@utility press {
+  transition: scale 140ms var(--ease-out), background-color 140ms var(--ease-out), color 140ms var(--ease-out), opacity 140ms var(--ease-out);
+  &:active:not(:disabled, [data-disabled]) { scale: 0.97; }
+}
+@utility press-row {
+  transition: background-color 140ms var(--ease-out);
+  &:active:not(:disabled) { background-color: var(--fill); }
+}
+@utility pb-safe { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+@utility pt-safe { padding-top: env(safe-area-inset-top); }
+@utility no-bar { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+
+/* New content settles in once. Nothing loops except the recording ring and loading placeholders. */
+@utility enter {
+  transition: opacity 260ms var(--ease-out), translate 260ms var(--ease-out);
+  @starting-style { opacity: 0; translate: 0 8px; }
+}
+@keyframes placeholder { 50% { opacity: 0.55; } }
+@utility placeholder-bar { background: var(--fill-strong); border-radius: 0.375rem; animation: placeholder 1.6s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; }
+}

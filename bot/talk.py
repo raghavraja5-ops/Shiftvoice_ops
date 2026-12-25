@@ -3,7 +3,7 @@ import json
 import re
 
 from . import access, engine, speech, understand
-from .config import AMBIGUOUS, CHANNELS, DISHES, ITEMS, LANGS, OUTLETS
+from .config import CHANNELS, DISHES, ITEMS, LANGS, OUTLETS
 from .store import bump, db, js
 
 SCRIPT = {"hi-IN": ("\u0900", "\u097f"), "ta-IN": ("\u0b80", "\u0bff"), "kn-IN": ("\u0c80", "\u0cff")}
@@ -68,20 +68,18 @@ def pick_lang(person, heard_lang, text):
     return speech.script_lang(text) or (heard_lang if heard_lang in LANGS else None) or person["lang"]
 
 
-def turn(person, bot, outlet, text, heard_lang=None, rid=None, choice=None):
+def turn(person, outlet, text, heard_lang=None, rid=None, choice=None):
     """Returns {text, lang}. Every reply is also stored in the conversation."""
     ws = person["ws"]
-    text = re.sub(r"\s+", " ", text or "").strip()[:500]
-    if bot not in access.bots_for(person):
-        raise access.Denied("stock.view", "That bot isn't on your team.")
-    lang, th = pick_lang(person, heard_lang, text), engine.thread(bot, outlet, person)
+    text = re.sub(r"\s+", " ", (text or "").replace("’", "'")).strip()[:500]
+    lang, th = pick_lang(person, heard_lang, text), person["id"]
     if rid:
         seen = db().one("select id from messages where ws=? and rid=?", ws, rid)
         if seen:
             r = db().one("select text,lang from messages where ws=? and thread=? and who='bot' and text<>'' and id>? order by id limit 1", ws, th, seen["id"])
             return r or {"text": "", "lang": lang}
     if text:
-        engine.post(ws, bot, outlet, text, person=person, who="person", lang=lang, rid=rid)
+        engine.say(person, outlet, text, who="person", lang=lang, rid=rid)
         bump(ws)
     waiting = db().one("select * from pending where ws=? and person=? and thread=?", ws, person["id"], th)
     db().run("delete from pending where ws=? and person=? and thread=?", ws, person["id"], th)
@@ -92,12 +90,12 @@ def turn(person, bot, outlet, text, heard_lang=None, rid=None, choice=None):
             got = choice if choice is not None else match(p, text)
             if got is not None:
                 out.append(resume(person, p, got, lang))
-                return finish(ws, bot, outlet, person, out, lang)
+                return finish(outlet, person, out, lang)
         if choice is not None:
             raise engine.Refuse("That question has expired. Please say it again.")
         acts, _ = understand.understand(text)
         for a in acts:
-            out.append(act(person, bot, outlet, a, text, lang))
+            out.append(act(person, outlet, a, text, lang))
     except engine.Ask as q:
         out.append(ask(person, th, q, text, lang))
     except access.Denied as e:
@@ -105,16 +103,16 @@ def turn(person, bot, outlet, text, heard_lang=None, rid=None, choice=None):
         out.append((str(e), None, "en-IN"))
     except (engine.Refuse, speech.SpeechError) as e:
         out.append((str(e), None, "en-IN"))
-    return finish(ws, bot, outlet, person, out, lang)
+    return finish(outlet, person, out, lang)
 
 
-def finish(ws, bot, outlet, person, out, lang):
+def finish(outlet, person, out, lang):
     texts = []
     for text, card, l in out:
         if text or card:
-            engine.post(ws, bot, outlet, text, card, person=person if bot == "munshi" else None, lang=l or lang)
+            engine.say(person, outlet, text, card, lang=l or lang)
             texts.append((text, l or lang))
-    bump(ws)
+    bump(person["ws"])
     return {"text": " ".join(t for t, _ in texts if t), "lang": texts[0][1] if texts else lang}
 
 
@@ -166,14 +164,14 @@ def resume(person, p, got, lang):
             return line("have", lang, then["item"]), None, lang
         return speak_result(engine.report(person, then["outlet"], "finished" if got == "finished" else "back", then["item"], heard=p["heard"]), lang), None, lang
     if then["do"] == "outlet":
-        return act(person, None, got, then["act"], p["heard"], lang)
+        return act(person, got, then["act"], p["heard"], lang)
     item, left = then.get("item") or got, then.get("left")
     if "item" in then:
         left = got
     return speak_result(engine.report(person, then["outlet"], then["action"], item, left, then.get("minutes"), p["heard"]), lang), None, lang
 
 
-def act(person, bot, outlet, a, text, lang):
+def act(person, outlet, a, text, lang):
     kind, item, ws = a["type"], a["item"], person["ws"]
     if kind in ("finished", "low", "back", "broken"):
         if not item:
@@ -218,13 +216,16 @@ def facts(person, outlet):
              "available": [v["name"] for v in m.values() if v["sell"]]}
         t = engine.tonight(ws, o)
         if access.can(person, "report.view", o):
-            f["things the kitchen ran out of tonight"] = [f"{s['item']} at {engine.clock(s['at'])}" for s in t["stopped"]]
+            f["things the kitchen ran out of tonight"] = [f"{s['item']} at {engine.clock(s['at'])}" for s in t["ran_out"]]
             f["average time to get off Swiggy and Zomato"] = engine.took(t["off_seconds"]) if t["off_seconds"] is not None else "nothing to measure yet"
             f["still on sale by mistake"] = [f"{', '.join(k['dishes'])} on {k['app']}" for k in t["still_on_sale"]]
             f["supplier orders waiting for approval"] = t["supplier_waiting"]
-            f["orders swapped"], f["orders cancelled"] = t["orders_saved"], t["orders_cancelled"]
+            f["sales kept from affected orders (rupees)"], f["sales lost from affected orders (rupees)"], f["sales at risk now (rupees)"] = t["kept"], t["lost"], t["risk"]
+            f["affected orders kept"], f["affected orders cancelled"] = t["kept_n"], t["lost_n"]
+            f["requests for a dish after it finished"] = {x["name"]: x["n"] for r in t["ran_out"] for x in r["asked_for"]}
+            f["total sales or profit for the night"] = "not known to this app"
         if person["role"] != "cook":
-            f["open orders"], f["orders that need a swap"] = t["orders_open"], t["orders_waiting"]
+            f["open orders"], f["orders that need a swap"] = t["orders_open"], t["risk_n"]
             f["bookings made tonight"], f["guests in those bookings"] = t["bookings"]["n"], t["bookings"]["p"]
         out[OUTLETS[o]["name"]] = f
     return out
@@ -244,7 +245,13 @@ def plain_brief(person, outlet):
             s += f" {both(late)} {'is' if len(late) == 1 else 'are'} still selling {'it' if len(f['sold out']) == 1 else 'them'}."
         if f.get("orders that need a swap"):
             n = f["orders that need a swap"]
-            s += f" {n} order{'s' if n != 1 else ''} need{'s' if n == 1 else ''} a swap."
+            s += f" {n} order{'s' if n != 1 else ''} need{'s' if n == 1 else ''} an answer."
+        if f.get("affected orders kept"):
+            s += f" {engine.plural(f['affected orders kept'], 'affected order')} kept, worth ₹{f['sales kept from affected orders (rupees)']:,}."
+        if f.get("sales lost from affected orders (rupees)"):
+            s += f" ₹{f['sales lost from affected orders (rupees)']:,} lost."
+        if f.get("requests for a dish after it finished"):
+            s += f" {engine.plural(sum(f['requests for a dish after it finished'].values()), 'request')} came after a dish finished."
         if f.get("supplier orders waiting for approval"):
             n = f["supplier orders waiting for approval"]
             s += f" {n} supplier order{'s need' if n != 1 else ' needs'} approval."
@@ -274,7 +281,7 @@ def answer(person, outlet, a, text, lang):
     want = LANGS.get(lang, "English")
     try:
         said = speech.chat([{"role": "system", "content":
-                             f"You are {access.BOTS[bot_name(person)]['name']}, a calm assistant inside a restaurant app, talking to {person['name']} ({access.ROLES[person['role']]}). "
+                             f"You are ShiftVoice, a calm assistant inside a restaurant app, talking to {person['name']} ({access.ROLES[person['role']]}). "
                              f"Answer in {want}, in at most three short spoken sentences, using only the facts given. Answer exactly what they asked and nothing else. Zero or an empty list means none, so say none. If the facts don't cover it, say you can't see that. "
                              "Never claim you did something. No lists, no markdown."},
                             {"role": "user", "content": f"Facts right now: {data}\n\nThey said: {text}"}], 220, 0.2)
@@ -285,6 +292,3 @@ def answer(person, outlet, a, text, lang):
         pass
     return plain_brief(person, outlet), None, "en-IN"
 
-
-def bot_name(person):
-    return "munshi" if person["role"] in ("manager", "owner") else access.bots_for(person)[0]

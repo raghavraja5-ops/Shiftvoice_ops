@@ -2,25 +2,17 @@
 
 ROLES = {"cook": "Cook", "counter": "Counter", "waiter": "Waiter", "manager": "Manager", "owner": "Owner"}
 
-BOTS = {
-    "kitchen": {"name": "Kitchen", "job": "Stops dishes the moment they finish", "roles": {"cook", "manager", "owner"}},
-    "counter": {"name": "Counter", "job": "Gets dishes off Swiggy and Zomato", "roles": {"counter", "manager", "owner"}},
-    "orders": {"name": "Orders", "job": "Saves orders that can't be cooked", "roles": {"waiter", "counter", "manager", "owner"}},
-    "bookings": {"name": "Bookings", "job": "Answers guests and books tables", "roles": {"waiter", "counter", "manager", "owner"}},
-    "stores": {"name": "Stores", "job": "Writes supplier orders for approval", "roles": {"manager", "owner"}},
-    "munshi": {"name": "Munshi", "job": "Knows the whole night, writes the slip", "roles": {"manager", "owner"}},
-}
-
 A = set(ROLES)
 PERMS = {
     "stock.view": ("See what is finished", A),
     "stock.report": ("Say a dish is finished or back", {"cook", "manager", "owner"}),
     "stock.ask": ("Ask the kitchen to check a dish", {"counter", "waiter"}),
+    "demand.note": ("Note that a guest asked for a finished dish", {"counter", "waiter", "manager", "owner"}),
     "task.done": ("Mark a dish off on Swiggy or Zomato", {"counter", "manager", "owner"}),
-    "order.table": ("Swap or cancel a table's order", {"waiter", "manager", "owner"}),
-    "order.delivery": ("Swap or cancel a delivery order", {"counter", "manager", "owner"}),
+    "order.table": ("Change a table's order", {"waiter", "manager", "owner"}),
+    "order.delivery": ("Change a delivery order", {"counter", "manager", "owner"}),
     "booking.view": ("See bookings", {"waiter", "counter", "manager", "owner"}),
-    "money.view": ("See prices and totals", {"counter", "manager", "owner"}),
+    "money.view": ("See prices and totals", {"waiter", "counter", "manager", "owner"}),
     "supplier.approve": ("Approve supplier orders", {"manager", "owner"}),
     "report.view": ("See the night's numbers", {"manager", "owner"}),
     "team.manage": ("Add and remove staff", {"manager", "owner"}),
@@ -46,10 +38,6 @@ def need(person, perm, outlet=None):
         if person["role"] in PERMS[perm][1]:
             raise Denied(perm, "That belongs to the other outlet.")
         raise Denied(perm)
-
-
-def bots_for(person):
-    return [b for b in BOTS if person["role"] in BOTS[b]["roles"]]
 
 
 def can_manage(person, role, outlet):

@@ -1,158 +1,146 @@
 """Builds the screen data for one person. Anything their role can't see is left out here, on the server."""
-import json
-
-from . import access, engine
-from .config import CHANNELS, DISHES, ITEMS, LANGS, OUTLETS, SUPPLIERS
+from . import access, booking, engine
+from .config import CHANNELS, COURSES, DISHES, ITEMS, LANGS, NAME, OUTLETS, SUPPLIERS
 from .store import db, js
 
 
-def names(ws):
-    return {p["id"]: p["name"] for p in db().rows("select id,name from people where ws=?", ws)}
+def stop(p, s, who, tasks):
+    """A dish or ingredient that is finished, low or broken, and who has been told."""
+    limit = engine.rules(p["ws"])["low_off"]
+    off = s["mode"] == "off" or s["left_n"] <= limit
+    mine = s["by"] == p["id"] and not s["counted"]
+    return {"id": s["id"], "item": s["item"], "name": engine.label(s["item"]), "mode": s["mode"], "left": s["left_n"], "at": s["at"], "until": s["until"], "nudged": bool(s["nudged"]),
+            "by": who.get(s["by"]), "outlet": s["outlet"], "counted": bool(s["counted"]), "equipment": ITEMS.get(s["item"], {}).get("kind") == "equipment",
+            "dishes": [engine.label(x) for x in DISHES if x == s["item"] or s["item"] in DISHES[x]["needs"]],
+            "undo_until": s["at"] + engine.UNDO_SECONDS if mine else None,
+            "told": [{"to": "Waiters and bookings", "done": s["at"]}] + ([{"to": CHANNELS["online"]["name"], "done": s["at"]}] if off else []) +
+                    [{"to": CHANNELS[t["channel"]]["name"], "done": t["done"], "since": t["created"]} for t in tasks if t["stop"] == s["id"]]}
 
 
-def card(p, c, who, menus):
-    """Fill a stored card with the live state, so an old message never shows a stale button."""
-    d, ws, k = db(), p["ws"], c["kind"]
-    if k == "ask":
-        pend = d.one("select data from pending where ws=? and person=?", ws, c.get("for"))
-        return {**c, "open": bool(pend) and c.get("for") == p["id"] and [str(o["id"]) for o in js(pend["data"])["options"]] == [str(o["id"]) for o in c["options"]]}
-    if k == "back":
-        return {"kind": "back", "item": engine.label(c["item"]), "dishes": [engine.label(x) for x in c["dishes"]]}
-    if k in ("stop", "isback"):
-        s = d.one("select * from stops where id=? and ws=?", c["id"], ws)
-        hit = [x for x in DISHES if x == s["item"] or s["item"] in DISHES[x]["needs"]]
-        tasks = d.rows("select channel,done,cancelled,created from tasks where ws=? and stop=? and want=0", ws, s["id"])
-        limit = engine.rules(ws)["low_off"]
-        off = s["mode"] == "off" or s["left_n"] <= limit
-        mine = s["by"] == p["id"]
-        return {"kind": k, "id": s["id"], "item": engine.label(s["item"]), "mode": s["mode"], "left": s["left_n"], "at": s["at"], "until": s["until"], "by": who.get(s["by"]),
-                "heard": s["heard"], "dishes": [engine.label(x) for x in hit], "open": s["ended"] is None, "undone": bool(s["undone"]), "ended": s["ended"],
-                "equipment": s["item"] in ITEMS and ITEMS[s["item"]]["kind"] == "equipment",
-                "undo_until": s["at"] + engine.UNDO_SECONDS if mine and p["role"] == "cook" else None, "can_undo": access.can(p, "stock.report", s["outlet"]) and (mine or p["role"] != "cook"),
-                "told": ([{"to": "Waiters and bookings", "at": s["at"]}] + ([{"to": CHANNELS["test"]["name"], "at": s["at"]}] if off else []) +
-                         [{"to": CHANNELS[t["channel"]]["name"], "at": t["done"], "since": t["created"]} for t in tasks if not t["cancelled"]])}
-    if k == "check":
-        x = d.one("select * from checks where id=? and ws=?", c["id"], ws)
-        return {"kind": k, "id": x["id"], "item": engine.label(x["item"]), "by": who.get(x["asked_by"]), "open": x["state"] == "open", "state": x["state"], "can": access.can(p, "stock.report", x["outlet"])}
-    if k in ("task", "late"):
-        x = d.one("select * from tasks where id=? and ws=?", c["id"], ws)
-        r = engine.rules(ws)
-        return {"kind": k, "id": x["id"], "app": CHANNELS[x["channel"]]["name"], "want": x["want"], "dishes": [engine.label(y) for y in js(x["dishes"])], "created": x["created"],
-                "done": x["done"], "done_by": who.get(x["done_by"]), "cancelled": bool(x["cancelled"]), "alerted": x["alerted"], "remind": r["remind_min"] * 60, "alert": r["alert_min"] * 60,
-                "can": access.can(p, "task.done", x["outlet"])}
-    if k == "order":
-        x = d.one("select * from orders where id=? and ws=?", c["id"], ws)
-        return order(p, x, who, menus)
-    if k == "draft":
-        x = d.one("select * from drafts where id=? and ws=?", c["id"], ws)
-        limit = engine.rules(ws)["spend_limit"]
-        return {"kind": k, "id": x["id"], "supplier": SUPPLIERS[x["supplier"]]["name"], "outlet": OUTLETS[x["outlet"]]["name"], "total": x["total"], "state": x["state"], "by": who.get(x["by"]),
-                "lines": [{"item": engine.label(l["item"]), "qty": f"{l['qty']} {l['unit']}", "cost": l["cost"]} for l in js(x["lines"])], "text": engine.draft_text(x),
-                "over": x["total"] > limit and p["role"] != "owner", "limit": limit}
-    if k == "rule":
-        x = d.one("select * from rule_drafts where id=? and ws=?", c["id"], ws)
-        return {"kind": k, "id": x["id"], "text": x["readback"], "state": x["state"]}
-    if k == "booking":
-        x = d.one("select * from bookings where id=? and ws=?", c["id"], ws)
-        from .booking import nice
-        return {"kind": k, "id": x["id"], "name": x["name"], "phone": x["phone"], "party": x["party"], "when": nice(x["starts"]), "table": x["tbl"], "note": x["note"]}
-    return c
+def task(x, who, r):
+    return {"kind": "task", "id": x["id"], "outlet": x["outlet"], "app": CHANNELS[x["channel"]]["name"], "want": bool(x["want"]), "dishes": [engine.label(y) for y in js(x["dishes"])],
+            "at": x["created"], "late": bool(x["alerted"]), "remind": r["remind_min"] * 60}
 
 
-def order(p, x, who, menus):
-    m = menus(x["outlet"])
-    lines = js(x["lines"])
-    bad = [y for y, _ in lines if not m[y]["sell"]]
-    perm = "order.table" if x["channel"] == "table" else "order.delivery"
-    out = {"kind": "order", "id": x["id"], "code": x["code"], "guest": x["guest"], "app": x["channel"], "at": x["at"], "state": x["state"],
-           "lines": [{"name": engine.label(y), "n": n, "bad": y in bad and x["state"] == "new"} for y, n in lines],
-           "open": bool(x["flagged"]) and x["state"] == "new", "resolved": x["resolved"], "by": who.get(x["resolved_by"]), "can": access.can(p, perm, x["outlet"]),
-           "needs": "a waiter or manager" if x["channel"] == "table" else "the counter or a manager", "swaps": []}
-    if out["open"] and bad:
-        out["bad"] = engine.label(bad[0])
-        out["swaps"] = [{"id": y, "name": engine.label(y)} for y in engine.swaps(p["ws"], x["outlet"], bad[0], False) if y not in [q for q, _ in lines] or len(lines) == 1][:3]
-        if access.can(p, "money.view"):
-            for s in out["swaps"]:
-                s["diff"] = DISHES[s["id"]]["price"] - DISHES[bad[0]]["price"]
+def order(p, x, who):
+    """An order as staff see it. Amounts only for roles that may see money."""
+    lines, out = js(x["lines"]), engine.gone(p["ws"], x["outlet"])
+    money = access.can(p, "money.view")
+    open_ = bool(x["flagged"]) and x["state"] == "new"
+    o = {"kind": "order", "id": x["id"], "outlet": x["outlet"], "code": x["code"], "guest": x["guest"], "channel": x["channel"], "at": x["at"], "state": x["state"], "level": x["level"] or 0,
+         "lines": [{"name": engine.label(y), "n": n, "bad": open_ and y in out} for y, n in lines], "open": open_, "since": x["flagged"], "resolved": x["resolved"],
+         "by": x["guest"] if x["resolved_by"] == "guest" else who.get(x["resolved_by"]), "self": bool(x["track"]),
+         "can": access.can(p, "order.table" if x["channel"] == "table" else "order.delivery", x["outlet"])}
+    if money:
+        o["total"] = engine.value(lines)
+    if open_:
+        bad, fits = engine.choices(p["ws"], x)
+        o["swaps"], o["keep"] = [], len(lines) > 1
+        if bad:
+            o["bad"] = engine.label(bad[0])
+            o["swaps"] = [{"id": y, "name": engine.label(y), **({"diff": (DISHES[y]["price"] - DISHES[bad[0]]["price"]) * bad[1]} if money else {})} for y in fits]
+    return o
+
+
+def draft(p, x, who):
+    limit = engine.rules(p["ws"])["spend_limit"]
+    return {"kind": "draft", "id": x["id"], "outlet": x["outlet"], "supplier": SUPPLIERS[x["supplier"]]["name"], "total": x["total"], "state": x["state"], "by": who.get(x["by"]), "at": x["created"],
+            "lines": [{"name": engine.label(l["item"]), "qty": f"{l['qty']} {l['unit']}", "cost": l["cost"]} for l in js(x["lines"])], "text": engine.draft_text(x),
+            "over": x["total"] > limit and p["role"] != "owner", "limit": limit}
+
+
+def todo(p, outs, who, r):
+    """What this person should do next. The nearest person is asked first; bosses are asked only when something is stuck."""
+    d, ws, out = db(), p["ws"], []
+    first = {"manager": 1, "owner": 2}.get(p["role"], 0)
+    for o in outs:
+        if access.can(p, "stock.report", o):
+            out += [{"kind": "check", "id": x["id"], "outlet": o, "name": engine.label(x["item"]), "by": who.get(x["asked_by"]), "at": x["at"]}
+                    for x in d.rows("select * from checks where ws=? and outlet=? and state='open'", ws, o)]
+        if access.can(p, "task.done", o):
+            out += [task(x, who, r) for x in d.rows("select * from tasks where ws=? and outlet=? and done is null and cancelled is null order by created", ws, o) if p["role"] == "counter" or x["alerted"]]
+        out += [order(p, x, who) for x in d.rows("select * from orders where ws=? and outlet=? and flagged is not null and state='new' order by flagged", ws, o)
+                if (x["level"] or 0) >= first and access.can(p, "order.table" if x["channel"] == "table" else "order.delivery", o)]
+        if access.can(p, "supplier.approve", o):
+            out += [draft(p, x, who) for x in d.rows("select * from drafts where ws=? and outlet=? and state='open'", ws, o) if (x["total"] > r["spend_limit"]) == (p["role"] == "owner")]
     return out
 
 
-def needs(p, outs, who, menus):
-    """What this person should do next. The nearest person is asked first; the boss only sees what is stuck."""
+def chat(p, who):
     d, ws, out = db(), p["ws"], []
-    for o in outs:
-        if access.can(p, "stock.report", o):
-            out += [("kitchen", o, {"kind": "check", "id": x["id"]}) for x in d.rows("select id from checks where ws=? and outlet=? and state='open'", ws, o)]
-        if p["role"] == "counter":
-            out += [("counter", o, {"kind": "task", "id": x["id"]}) for x in d.rows("select id from tasks where ws=? and outlet=? and done is null and cancelled is null order by created", ws, o)]
-        elif access.can(p, "task.done", o):
-            out += [("counter", o, {"kind": "late", "id": x["id"]}) for x in d.rows("select id from tasks where ws=? and outlet=? and done is null and cancelled is null and alerted is not null", ws, o)]
-        for x in d.rows("select id,channel,level from orders where ws=? and outlet=? and flagged is not null and resolved is null and state='new'", ws, o):
-            first = {"manager": 1, "owner": 2}.get(p["role"], 0)  # floor staff first, then the manager, then the owner
-            if (x["level"] or 0) >= first and access.can(p, "order.table" if x["channel"] == "table" else "order.delivery", o):
-                out.append(("orders", o, {"kind": "order", "id": x["id"]}))
-        if access.can(p, "supplier.approve", o):
-            limit = engine.rules(ws)["spend_limit"]
-            out += [("stores", o, {"kind": "draft", "id": x["id"]}) for x in d.rows("select id,total from drafts where ws=? and outlet=? and state='open'", ws, o)
-                    if (x["total"] > limit) == (p["role"] == "owner")]
-    return [{"bot": b, "outlet": o, "card": card(p, c, who, menus)} for b, o, c in out]
+    pend = d.one("select data from pending where ws=? and person=?", ws, p["id"])
+    live = [str(o["id"]) for o in js(pend["data"])["options"]] if pend else None
+    for m in d.rows("select * from (select * from messages where ws=? and thread=? order by id desc limit 40) order by id", ws, p["id"]):
+        c = js(m["card"]) if m["card"] else None
+        if c and c["kind"] == "ask":
+            c = {**c, "open": [str(o["id"]) for o in c["options"]] == live}
+            live = None if c["open"] else live
+        elif c and c["kind"] == "rule":
+            x = d.one("select * from rule_drafts where id=? and ws=?", c["id"], ws)
+            c = {"kind": "rule", "id": x["id"], "text": x["readback"], "state": x["state"]}
+        out.append({"id": m["id"], "me": m["who"] == "person", "text": m["text"], "at": m["at"], "card": c})
+    return out
+
+
+def dishes(ws, outlet, money=True):
+    return [{"id": k, "name": v["name"], "course": DISHES[k]["course"], "veg": v["veg"], "sell": v["sell"], "deliver": v["deliver"], "left": v["left"], "since": v["since"] if not v["sell"] else None,
+             "why": engine.label(v["why"]) if v["why"] and v["why"] != k else None, **({"price": v["price"]} if money else {})} for k, v in engine.menu(ws, outlet).items()]
 
 
 def state(p, outlet):
     d, ws = db(), p["ws"]
     outs = [p["outlet"]] if p["outlet"] else list(OUTLETS)
     if outlet not in outs:
-        outlet = "all" if p["outlet"] is None and outlet == "all" else outs[0]
+        outlet = "all" if len(outs) > 1 else outs[0]
     here = outs if outlet == "all" else [outlet]
-    w = d.one("select * from ws where id=?", ws)
-    who, cache = names(ws), {}
-    menus = lambda o: cache.setdefault(o, engine.menu(ws, o))
-    bots = []
-    for b in access.bots_for(p):
-        ths = [engine.thread(b, o, p) for o in here] if b != "munshi" else [engine.thread(b, None, p)]
-        q = ",".join("?" * len(ths))
-        msgs = d.rows(f"select * from (select * from messages where ws=? and thread in ({q}) order by id desc limit 40) order by id", ws, *ths)
-        out = []
-        for m in msgs:
-            c = card(p, js(m["card"]), who, menus) if m["card"] else None
-            if c and c["kind"] == "late" and (c["done"] or c["cancelled"]) and not m["text"]:
-                continue
-            out.append({"id": m["id"], "who": m["who"], "me": m["person"] == p["id"] and m["who"] == "person", "name": who.get(m["person"]), "text": m["text"], "at": m["at"],
-                        "card": c, "outlet": OUTLETS[m["outlet"]]["name"] if outlet == "all" and m["outlet"] in OUTLETS else None})
-        bots.append({"id": b, "name": access.BOTS[b]["name"], "job": access.BOTS[b]["job"], "messages": out})
-    need = needs(p, outs, who, menus)
-    money = access.can(p, "money.view")
-    out = {"rev": w["rev"], "now": engine.now(), "me": {"id": p["id"], "name": p["name"], "role": p["role"], "role_name": access.ROLES[p["role"]], "lang": p["lang"], "outlet": p["outlet"]},
-           "outlet": outlet, "outlets": [{"id": o, "name": OUTLETS[o]["name"]} for o in outs], "bots": bots, "needs": need, "public": w["public"],
-           "can": [k for k in access.PERMS if access.can(p, k)], "langs": LANGS,
-           "menu": {o: [{"id": k, "name": v["name"], "sell": v["sell"], "deliver": v["deliver"], "left": v["left"], "why": engine.label(v["why"]) if v["why"] else None, "veg": v["veg"],
-                         **({"price": v["price"]} if money else {})} for k, v in menus(o).items()] for o in here},
-           "off": [{"id": s["id"], "item": s["item"], "name": engine.label(s["item"]), "mode": s["mode"], "left": s["left_n"], "at": s["at"], "outlet": o} for o in here for s in engine.stops(ws, o)]}
-    if access.can(p, "report.view"):
-        out["tonight"] = [{**engine.tonight(ws, o), "name": OUTLETS[o]["name"]} for o in outs]
-        out["slip"] = engine.slip_text(ws, outs)
-    if access.can(p, "team.manage"):
-        ppl = d.rows("select * from people where ws=? and active=1 order by rowid", ws)
+    w, who, r = d.one("select * from ws where id=?", ws), {x["id"]: x["name"] for x in d.rows("select id,name from people where ws=?", ws)}, engine.rules(ws)
+    can, money = [k for k in access.PERMS if access.can(p, k)], access.can(p, "money.view")
+    marks = ",".join("?" * len(here))
+    tasks = d.rows(f"select * from tasks where ws=? and outlet in ({marks}) and want=0 and cancelled is null", ws, *here)
+    out = {"rev": w["rev"], "now": engine.now(), "restaurant": NAME, "me": {"id": p["id"], "name": p["name"], "role": p["role"], "role_name": access.ROLES[p["role"]], "lang": p["lang"], "outlet": p["outlet"]},
+           "outlet": outlet, "outlets": [{"id": o, "name": OUTLETS[o]["name"]} for o in outs], "can": can, "langs": LANGS, "courses": COURSES, "todo": todo(p, here, who, r),
+           "stops": [stop(p, s, who, tasks) for o in here for s in reversed(engine.stops(ws, o))], "menu": {o: dishes(ws, o, money) for o in here}, "chat": chat(p, who)}
+    chans = [c for c, k in (("table", "order.table"), ("other", "order.delivery")) if k in can]
+    if chans:
+        out["orders"] = [order(p, x, who) for x in d.rows(f"select * from orders where ws=? and outlet in ({marks}) and at>? order by coalesce(flagged,0) desc, at desc limit 60", ws, *here, engine.now() - 57600)
+                         if ("table" if x["channel"] == "table" else "other") in chans]
+        out["public"] = w["public"]
+    if "booking.view" in can:
+        out["bookings"] = [{"id": x["id"], "name": x["name"], "phone": x["phone"], "party": x["party"], "table": x["tbl"], "when": booking.nice(x["starts"]) if x["starts"] else None, "call": x["state"] == "call", "note": x["note"]}
+                           for x in d.rows(f"select * from bookings where ws=? and outlet in ({marks}) and (state='call' or starts>?) order by state='call' desc, starts limit 40", ws, *here, engine.now() - 7200)]
+    if "report.view" in can:
+        out["tonight"] = [{**engine.tonight(ws, o), "name": OUTLETS[o]["name"]} for o in here]
+        out["slip"] = engine.slip_text(ws, here)
+        out["sent"] = [draft(p, x, who) for x in d.rows(f"select * from drafts where ws=? and outlet in ({marks}) and state='approved' order by at desc limit 10", ws, *here)]
+    if "team.manage" in can:
         out["team"] = [{"id": x["id"], "name": x["name"], "role": x["role"], "role_name": access.ROLES[x["role"]], "outlet": OUTLETS[x["outlet"]]["name"] if x["outlet"] else "All outlets",
-                        "can": x["id"] != p["id"] and access.can_manage(p, x["role"], x["outlet"])} for x in ppl if p["outlet"] in (None, x["outlet"]) or x["outlet"] is None]
+                        "can": x["id"] != p["id"] and access.can_manage(p, x["role"], x["outlet"])}
+                       for x in d.rows("select * from people where ws=? and active=1 order by rowid", ws) if p["outlet"] in (None, x["outlet"]) or x["outlet"] is None]
         out["matrix"], out["roles"] = access.matrix(), access.ROLES
-        out["may_add"] = [r for r in access.ROLES if access.can_manage(p, r, p["outlet"] or "indiranagar")]
-    if access.can(p, "log.view"):
-        q = d.rows("select * from log where ws=? order by id desc limit 120", ws)
-        out["log"] = [{"at": x["at"], "who": who.get(x["person"], "The bot"), "what": x["what"], "ok": bool(x["allowed"]), "outlet": OUTLETS[x["outlet"]]["name"] if x["outlet"] in OUTLETS else None}
-                      for x in q if p["outlet"] is None or x["outlet"] == p["outlet"]][:60]
-        r = engine.rules(ws)
-        out["rules"] = [{"kind": k, "text": engine.rule_text({"kind": k, "value": r[k]})} for k in ("low_off", "remind_min", "alert_min", "spend_limit")] + \
-                       [{"kind": "swap", "text": engine.rule_text({"kind": "swap", "dish": a, "to": b})} for a, b in r["swaps"].items()]
+        out["may_add"] = [k for k in access.ROLES if access.can_manage(p, k, p["outlet"] or next(iter(OUTLETS)))]
+    if "log.view" in can:
+        out["log"] = [{"id": x["id"], "at": x["at"], "who": who.get(x["person"], "ShiftVoice"), "what": x["what"], "ok": bool(x["allowed"]), "outlet": OUTLETS[x["outlet"]]["name"] if x["outlet"] in OUTLETS else None}
+                      for x in d.rows("select * from log where ws=? order by id desc limit 120", ws) if x["outlet"] in here or (x["outlet"] is None and p["outlet"] is None)][:60]
+        out["rules"] = {k: r[k] for k in ("low_off", "remind_min", "alert_min", "spend_limit")}
+        out["swaps"] = [{"dish": engine.label(a), "to": engine.label(b)} for a, b in r["swaps"].items()]
     return out
 
 
-def shop(ws, outlet):
-    """The practice delivery page. It reads its own listing, the way a real delivery app would."""
-    m = engine.menu(ws, outlet)
-    on = {r["dish"]: r for r in db().rows("select * from listings where ws=? and outlet=? and channel='test'", ws, outlet)}
-    out = []
-    for k, v in DISHES.items():
-        s = db().one("select at from stops where id=?", m[k]["stop"]) if m[k]["stop"] else None
-        out.append({"id": k, "name": v["name"], "price": v["price"], "veg": v["veg"], "on": bool(on[k]["is_on"]), "took": round(on[k]["changed"] - s["at"], 1) if s and not on[k]["is_on"] else None})
-    return out
+def public_menu(ws, outlet):
+    return {"restaurant": NAME, "outlet": outlet, "outlets": [{"id": k, "name": v["name"]} for k, v in OUTLETS.items()], "courses": COURSES, "items": dishes(ws, outlet)}
+
+
+def tracked(x):
+    """An order as its customer sees it."""
+    lines, out = js(x["lines"]), engine.gone(x["ws"], x["outlet"])
+    open_ = bool(x["flagged"]) and x["state"] == "new"
+    o = {"restaurant": NAME, "outlet": x["outlet"], "outlet_name": OUTLETS[x["outlet"]]["name"], "code": x["code"], "guest": x["guest"], "table": x["channel"] == "table", "at": x["at"], "state": x["state"],
+         "lines": [{"id": y, "name": engine.label(y), "veg": DISHES[y]["veg"], "n": n, "price": DISHES[y]["price"], "bad": open_ and y in out} for y, n in lines],
+         "total": engine.value(lines), "was": x["was"], "open": open_, "resolved": x["resolved"], "mine": x["resolved_by"] == "guest", "resolved_at": x["resolved_at"]}
+    if open_:
+        bad, fits = engine.choices(x["ws"], x)
+        if bad:
+            o["bad"] = {"id": bad[0], "name": engine.label(bad[0]), "n": bad[1], "price": DISHES[bad[0]]["price"], "veg": DISHES[bad[0]]["veg"]}
+            o["swaps"] = [{"id": y, "name": engine.label(y), "veg": DISHES[y]["veg"], "price": DISHES[y]["price"], "diff": (DISHES[y]["price"] - DISHES[bad[0]]["price"]) * bad[1]} for y in fits]
+            o["keep"] = len(lines) > 1
+    return o

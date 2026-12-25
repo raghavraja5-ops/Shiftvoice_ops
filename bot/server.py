@@ -2,6 +2,7 @@
 import collections
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -10,7 +11,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 
 from . import access, booking, engine, speech, talk, view
 from .config import DISHES, LANGS, OUTLETS
-from .store import bump, db, hashed, js, new_id, new_session, spend, who
+from .store import bump, db, hashed, new_id, new_session, spend, who
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder=None)
@@ -48,6 +49,11 @@ def _speech(e):
     return jsonify(error=str(e)), 502
 
 
+@app.errorhandler(404)
+def _lost(e):
+    return jsonify(error="Not found."), 404
+
+
 @app.errorhandler(413)
 def _big(e):
     return jsonify(error="That recording is too long. Keep it under 25 seconds."), 413
@@ -63,7 +69,7 @@ def _headers(r):
     r.headers["X-Content-Type-Options"] = "nosniff"
     r.headers["Referrer-Policy"] = "no-referrer"
     r.headers["Permissions-Policy"] = "microphone=(self)"
-    r.headers["Content-Security-Policy"] = ("default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+    r.headers["Content-Security-Policy"] = ("default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
                                             "img-src 'self' data:; media-src 'self' blob: data:; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
     if request.path.startswith("/api/"):
         r.headers["Cache-Control"] = "no-store"
@@ -141,7 +147,7 @@ def demo():
     ppl = db().rows("select * from people where ws=? order by rowid", ws)
     return jsonify(people=[{"key": p["id"].split(".")[1], "name": p["name"], "role": p["role"], "role_name": access.ROLES[p["role"]],
                             "outlet": OUTLETS[p["outlet"]]["name"] if p["outlet"] else "All outlets", "token": new_session(p)} for p in ppl],
-                   public=db().one("select public from ws where id=?", ws)["public"])
+                   public=db().one("select public from ws where id=?", ws)["public"], order=db().one("select track from orders where ws=? and code='Table R4'", ws)["track"])
 
 
 @app.post("/api/join")
@@ -180,7 +186,7 @@ def say():
     text, lang = listen(p["ws"])
     d = request.form if request.files else body()
     choice = d.get("choice")
-    r = talk.turn(p, str(d.get("bot") or ""), outlet_of(p, d.get("outlet")), text, lang, (str(d.get("rid"))[:40] if d.get("rid") else None), choice)
+    r = talk.turn(p, outlet_of(p, d.get("outlet")), text, lang, (str(d.get("rid"))[:40] if d.get("rid") else None), choice)
     return jsonify(heard=text, text=r["text"], lang=r["lang"], voice=voice(r["text"], r["lang"]), ms=int((time.time() - t0) * 1000))
 
 
@@ -189,14 +195,14 @@ def do():
     p, d = me(), body()
     kind, i = d.get("kind"), str(d.get("id") or "")
     if kind == "choice":
-        r = talk.turn(p, str(d.get("bot") or ""), outlet_of(p, d.get("outlet")), "", choice=d.get("choice"))
+        r = talk.turn(p, outlet_of(p, d.get("outlet")), "", choice=d.get("choice"))
         return jsonify(text=r["text"], lang=r["lang"], voice=voice(r["text"], r["lang"]))
     if kind == "report":
         o = outlet_of(p, d.get("outlet"))
-        if o == "all" or d.get("action") not in ("finished", "back") or (d.get("item") not in DISHES and d.get("item") not in engine.ITEMS):
+        if o == "all" or d.get("action") not in ("finished", "back", "low") or (d.get("item") not in DISHES and d.get("item") not in engine.ITEMS):
             raise Bad("Pick an outlet and a dish first.")
         try:
-            r = engine.report(p, o, d["action"], d["item"])
+            r = engine.report(p, o, d["action"], d["item"], int(d["left"]) if str(d.get("left") or "").isdigit() and int(d["left"]) <= 200 else None)
         except engine.Ask as q:
             raise engine.Refuse(q.text)
     elif kind == "undo":
@@ -211,6 +217,24 @@ def do():
         r = engine.check_answer(p, i, bool(d.get("finished")))
     elif kind == "rule":
         r = engine.rule_act(p, i, bool(d.get("on")))
+    elif kind == "set_rule":
+        rid, _ = engine.propose_rule(p, {"kind": d.get("rule"), "value": d.get("value")}, "Set by hand")
+        r = engine.rule_act(p, rid, True)
+    elif kind == "asked":
+        o = outlet_of(p, d.get("outlet"))
+        access.need(p, "demand.note", None if o == "all" else o)
+        if o == "all" or not engine.asked(p["ws"], o, d.get("item"), new_id(), "staff"):
+            raise engine.Refuse("That dish is available.")
+        r = {"kind": "noted"}
+    elif kind == "called":
+        x = db().one("select * from bookings where id=? and ws=? and state='call'", i, p["ws"])
+        if not x:
+            raise engine.Refuse("That's already done.")
+        access.need(p, "booking.view", x["outlet"])
+        db().run("update bookings set state='called' where id=?", i)
+        engine.log(p["ws"], x["outlet"], p, f"Called {x['name']} back")
+        bump(p["ws"])
+        r = {"kind": "called"}
     else:
         raise Bad("I don't know that button.")
     said = talk.speak_result(r, p["lang"]) if r["kind"] in talk.SAY else ""
@@ -276,37 +300,72 @@ def set_lang():
     return jsonify(ok=True)
 
 
-# ---------- guests and the practice delivery page ----------
+# ---------- customers: the online menu, their own order and bookings ----------
 
 def place():
     d = request.args if request.method == "GET" else body()
     w = db().one("select * from ws where public=?", str(d.get("r") or ""))
     if not w:
-        raise Bad("This link has expired. Start a new demo.", 404)
+        raise Bad("This link has expired. Ask the restaurant for a new one.", 404)
     return w["id"], d.get("outlet") if d.get("outlet") in OUTLETS else "indiranagar", d
 
 
-@app.get("/api/shop")
-def shop():
+@app.get("/api/menu")
+def public_menu():
     ws, o, _ = place()
-    return jsonify(items=view.shop(ws, o), outlet=o, outlets=[{"id": k, "name": v["name"]} for k, v in OUTLETS.items()])
+    return jsonify(view.public_menu(ws, o))
 
 
-@app.post("/api/shop/order")
-def shop_order():
+@app.post("/api/order")
+def order():
     ws, o, d = place()
-    dish = d.get("dish")
-    if dish not in DISHES:
-        raise Bad("Pick a dish.")
-    with db().tx():
-        if db().one("select count(*) n from orders where ws=?", ws)["n"] > 80:
-            raise Bad("That's enough test orders for one demo.", 429)
-        if not engine.menu(ws, o)[dish]["deliver"]:
-            raise engine.Refuse(f"{engine.label(dish)} just sold out. Nothing was charged.")
-        n = db().one("select count(*) n from orders where ws=? and channel='test'", ws)["n"] + 1
-        db().put("orders", id=new_id(), ws=ws, outlet=o, channel="test", code=f"Test order {n}", guest="You", lines=json.dumps([[dish, 1]]), at=time.time(), state="new")
-        bump(ws)
-    return jsonify(ok=True, text=f"Order placed: {engine.label(dish)}")
+    lines = {}
+    for x in (d.get("lines") if isinstance(d.get("lines"), list) else [])[:12]:
+        if not (isinstance(x, list) and len(x) == 2 and x[0] in DISHES and isinstance(x[1], int) and 1 <= x[1] <= 20):
+            raise Bad("Something in that order isn't right. Please check it.")
+        lines[x[0]] = lines.get(x[0], 0) + x[1]
+    if not lines or max(lines.values()) > 20:
+        raise Bad("Add something to your order first.")
+    name, table = " ".join(str(d.get("name") or "").split())[:30], str(d.get("table") or "")
+    if not name:
+        raise Bad("Please add your name.")
+    if table and table not in OUTLETS[o]["tables"]:
+        raise Bad("I can't find that table.")
+    if db().one("select count(*) n from orders where ws=?", ws)["n"] > 120:
+        raise Bad("That's enough orders for one demo.", 429)
+    n = db().one("select count(*) n from orders where ws=? and channel='online'", ws)["n"] + 101
+    return jsonify(track=engine.place_order(ws, o, "table" if table else "online", f"Table {table}" if table else f"Online {n}", name, [[k, v] for k, v in lines.items()]))
+
+
+@app.post("/api/wanted")
+def wanted():
+    """A customer tapped a dish that's finished."""
+    ws, o, d = place()
+    if not re.fullmatch(r"[\w-]{8,40}", str(d.get("who") or "")) or db().one("select count(*) n from asks where ws=?", ws)["n"] > 500:
+        raise Bad("Bad request.")
+    engine.asked(ws, o, d.get("dish"), d["who"], "online menu")
+    return jsonify(ok=True)
+
+
+def tracked(track):
+    x = db().one("select * from orders where track=?", track)
+    if not x:
+        raise Bad("This order link has expired.", 404)
+    return x
+
+
+@app.get("/api/order/<track>")
+def order_state(track):
+    x = tracked(track)
+    return jsonify({**view.tracked(x), "r": db().one("select public from ws where id=?", x["ws"])["public"]})
+
+
+@app.post("/api/order/<track>")
+def order_choose(track):
+    d = body()
+    tracked(track)
+    engine.guest_fix(track, d.get("how"), d.get("to"))
+    return order_state(track)
 
 
 @app.post("/api/guest/start")
@@ -335,22 +394,26 @@ def health():
     return jsonify(ok=True, voice=speech.ready())
 
 
+PAGES = ("menu", "order", "book", "demo", "stock", "ask", "team")
+
+
 @app.get("/")
 @app.get("/<path:p>")
 def page(p="index.html"):
-    if p in ("book", "shop", "stage"):
-        p = "index.html"
     if p.startswith("api/"):
         raise Bad("Not found.", 404)
+    if p.split("/")[0] in PAGES:
+        p = "index.html"
     r = send_from_directory(os.path.join(HERE, "static"), p)
-    r.headers["Cache-Control"] = "no-cache"
+    # Built files carry a fingerprint in their name, so they can be kept for good.
+    r.headers["Cache-Control"] = "public, max-age=31536000, immutable" if p.startswith("assets/") else "no-cache"
     return r
 
 
 # ---------- the clock ----------
 
 KEEP_DAYS = 7
-TABLES = ("people", "sessions", "invites", "stops", "listings", "tasks", "orders", "drafts", "checks", "rule_drafts", "bookings", "guests", "messages", "pending", "log")
+TABLES = ("people", "sessions", "invites", "stops", "listings", "tasks", "orders", "asks", "drafts", "checks", "rule_drafts", "bookings", "guests", "messages", "pending", "log")
 
 
 def clean():

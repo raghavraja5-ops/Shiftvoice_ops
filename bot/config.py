@@ -22,29 +22,29 @@ ITEMS = {
 }
 
 DISHES = {
-    "mutton_biryani": {"name": "Mutton Biryani", "price": 700, "veg": False, "needs": ["mutton"], "swap": ["chicken_biryani", "butter_chicken"],
+    "mutton_biryani": {"name": "Mutton Biryani", "course": "Biryani", "price": 700, "veg": False, "needs": ["mutton"], "swap": ["chicken_biryani", "butter_chicken"],
                        "say": ["mutton biryani", "मटन बिरयानी", "மட்டன் பிரியாணி", "ಮಟನ್ ಬಿರಿಯಾನಿ", "మటన్ బిర్యానీ"]},
-    "chicken_biryani": {"name": "Chicken Biryani", "price": 480, "veg": False, "needs": ["chicken"], "swap": ["mutton_biryani", "butter_chicken"],
+    "chicken_biryani": {"name": "Chicken Biryani", "course": "Biryani", "price": 480, "veg": False, "needs": ["chicken"], "swap": ["mutton_biryani", "butter_chicken"],
                         "say": ["chicken biryani", "चिकन बिरयानी", "சிக்கன் பிரியாணி", "ಚಿಕನ್ ಬಿರಿಯಾನಿ", "చికెన్ బిర్యానీ"]},
-    "ghee_roast": {"name": "Ghee Roast Mutton", "price": 620, "veg": False, "needs": ["mutton"], "swap": ["chicken_65", "butter_chicken"],
+    "ghee_roast": {"name": "Ghee Roast Mutton", "course": "Mains", "price": 620, "veg": False, "needs": ["mutton"], "swap": ["chicken_65", "butter_chicken"],
                    "say": ["ghee roast mutton", "mutton ghee roast", "ghee roast", "घी रोस्ट", "நெய் ரோஸ்ட்", "ಘೀ ರೋಸ್ಟ್"]},
-    "butter_chicken": {"name": "Butter Chicken", "price": 460, "veg": False, "needs": ["chicken"], "swap": ["paneer_butter", "meen_kuzhambu"],
+    "butter_chicken": {"name": "Butter Chicken", "course": "Mains", "price": 460, "veg": False, "needs": ["chicken"], "swap": ["paneer_butter", "meen_kuzhambu"],
                        "say": ["butter chicken", "बटर चिकन", "பட்டர் சிக்கன்", "ಬಟರ್ ಚಿಕನ್"]},
-    "chicken_65": {"name": "Chicken 65", "price": 320, "veg": False, "needs": ["chicken"], "swap": ["paneer_tikka", "meen_kuzhambu"],
+    "chicken_65": {"name": "Chicken 65", "course": "Starters", "price": 320, "veg": False, "needs": ["chicken"], "swap": ["paneer_tikka", "meen_kuzhambu"],
                    "say": ["chicken 65", "चिकन 65", "சிக்கன் 65", "ಚಿಕನ್ 65"]},
-    "meen_kuzhambu": {"name": "Meen Kuzhambu", "price": 520, "veg": False, "needs": ["fish"], "swap": ["butter_chicken", "chicken_65"],
+    "meen_kuzhambu": {"name": "Meen Kuzhambu", "course": "Mains", "price": 520, "veg": False, "needs": ["fish"], "swap": ["butter_chicken", "chicken_65"],
                       "say": ["meen kuzhambu", "meen kulambu", "fish curry", "मीन कुलम्बु", "फिश करी", "மீன் குழம்பு", "ಮೀನು ಸಾರು"]},
-    "paneer_tikka": {"name": "Paneer Tikka", "price": 340, "veg": True, "needs": ["paneer", "tandoor"], "swap": ["dal_makhani", "masala_dosa"],
+    "paneer_tikka": {"name": "Paneer Tikka", "course": "Starters", "price": 340, "veg": True, "needs": ["paneer", "tandoor"], "swap": ["dal_makhani", "masala_dosa"],
                      "say": ["paneer tikka", "पनीर टिक्का", "பன்னீர் டிக்கா", "ಪನೀರ್ ಟಿಕ್ಕಾ"]},
-    "paneer_butter": {"name": "Paneer Butter Masala", "price": 360, "veg": True, "needs": ["paneer"], "swap": ["dal_makhani", "masala_dosa"],
+    "paneer_butter": {"name": "Paneer Butter Masala", "course": "Mains", "price": 360, "veg": True, "needs": ["paneer"], "swap": ["dal_makhani", "masala_dosa"],
                       "say": ["paneer butter masala", "paneer butter", "पनीर बटर मसाला", "பன்னீர் பட்டர் மசாலா", "ಪನೀರ್ ಬಟರ್ ಮಸಾಲಾ"]},
-    "butter_naan": {"name": "Butter Naan", "price": 80, "veg": True, "needs": ["tandoor"], "swap": ["masala_dosa"],
+    "butter_naan": {"name": "Butter Naan", "course": "Breads and dosa", "price": 80, "veg": True, "needs": ["tandoor"], "swap": ["masala_dosa"],
                     "say": ["butter naan", "naan", "नान", "बटर नान", "நான்", "ನಾನ್"]},
-    "dal_makhani": {"name": "Dal Makhani", "price": 310, "veg": True, "needs": [], "swap": ["paneer_butter", "masala_dosa"],
+    "dal_makhani": {"name": "Dal Makhani", "course": "Mains", "price": 310, "veg": True, "needs": [], "swap": ["paneer_butter", "masala_dosa"],
                     "say": ["dal makhani", "daal makhani", "दाल मखनी", "தால் மக்கானி", "ದಾಲ್ ಮಖನಿ"]},
-    "masala_dosa": {"name": "Masala Dosa", "price": 180, "veg": True, "needs": [], "swap": ["dal_makhani"],
+    "masala_dosa": {"name": "Masala Dosa", "course": "Breads and dosa", "price": 180, "veg": True, "needs": [], "swap": ["dal_makhani"],
                     "say": ["masala dosa", "dosa", "मसाला डोसा", "डोसा", "மசாலா தோசை", "தோசை", "ಮಸಾಲೆ ದೋಸೆ", "ದೋಸೆ"]},
-    "filter_coffee": {"name": "Filter Coffee", "price": 90, "veg": True, "needs": ["milk"], "swap": [],
+    "filter_coffee": {"name": "Filter Coffee", "course": "Drinks", "price": 90, "veg": True, "needs": ["milk"], "swap": [],
                       "say": ["filter coffee", "coffee", "kaapi", "कॉफी", "फिल्टर कॉफी", "காபி", "ಕಾಫಿ"]},
 }
 
@@ -59,10 +59,13 @@ SUPPLIERS = {
     "fish": {"name": "Coastal Catch Seafood", "contact": "Selvi"},
 }
 
-# "test" is our own practice delivery page and is really connected. The other two need a person's tap.
-CHANNELS = {"test": {"name": "Test delivery app", "auto": True},
+COURSES = ["Biryani", "Starters", "Mains", "Breads and dosa", "Drinks"]
+
+# "online" is the restaurant's own menu page and is really connected. The other two need a person's tap.
+CHANNELS = {"online": {"name": "Online menu", "auto": True},
             "swiggy": {"name": "Swiggy", "auto": False}, "zomato": {"name": "Zomato", "auto": False}}
 
+NAME = "Spice Courtyard"
 RULES = {"low_off": 2, "remind_min": 2, "alert_min": 4, "spend_limit": 10000, "swaps": {}}
 
 PEOPLE = [

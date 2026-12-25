@@ -122,6 +122,10 @@ def turn(ws, chat, text, heard_lang=None, choice=None):
     s["lang"] = lang
     if text:
         log.append({"who": "guest", "text": text})
+    elif choice is not None and s.get("offers") and 0 <= choice < len(s["offers"]):
+        log.append({"who": "guest", "text": s["offers"][choice]["label"]})
+    elif choice is not None and s.get("ready"):
+        log.append({"who": "guest", "text": "Yes, book it" if choice == 1 else "Change something"})
     reply, card = _step(ws, g, s, text, choice)
     shown = speech.translate(reply, lang) if lang != "en-IN" and speech.ready() else reply
     log.append({"who": "bot", "text": shown, "card": card, "lang": lang})
@@ -162,7 +166,7 @@ def _step(ws, g, s, text, choice):
         for k in ("booked", "date", "time", "party", "asked"):
             s.pop(k, None)
     merge(s, d, text)
-    first = _dish_line(ws, s, s.get("dish"), s.get("about"))
+    first = _dish_line(ws, s, s.get("dish"), s.get("about"), g["id"])
     s["dish"] = s.get("dish") or had
     if d.get("intent") != "book" and not any(d.get(k) for k in ("party", "date", "time", "name", "phone")):
         if s.get("party") or s.get("date"):  # part-way through a booking: answer, then carry on
@@ -178,7 +182,7 @@ def _step(ws, g, s, text, choice):
     return (first + " " + reply if first else reply), card
 
 
-def _dish_line(ws, s, dish, about):
+def _dish_line(ws, s, dish, about, chat=None):
     today = s.get("date") in (None, day_of(time.time()))
     m = engine.menu(ws, s["outlet"])
     if about and not dish:
@@ -190,6 +194,8 @@ def _dish_line(ws, s, dish, about):
         return f"{m[dish]['name']} is on our menu. I can't promise it for another day."
     if m[dish]["sell"]:
         return f"Yes, we have {m[dish]['name']}" + (f", but only {m[dish]['left']} plates." if m[dish]["left"] else ".")
+    if chat:
+        engine.asked(ws, s["outlet"], dish, chat, "guest chat")
     alt = engine.swaps(ws, s["outlet"], dish, False)
     return f"Sorry, {m[dish]['name']} is finished tonight." + (f" {m[alt[0]]['name']} is available." if alt else "")
 
@@ -200,9 +206,15 @@ def _next(ws, s):
         return "For how many people?", None
     if s["party"] > 10:
         s["asked"] = None
-        engine.post(ws, "bookings", s["outlet"], f"A guest wants a table for {s['party']}. That's too big for me to book. {('Name: ' + s['name'] + '. ') if s.get('name') else ''}{('Phone: ' + s['phone']) if s.get('phone') else ''}".strip())
-        bump(ws)
-        return "For more than 10 people, please call the restaurant. I've let the manager know you asked.", None
+        if not s.get("name") or not s.get("phone"):
+            s["asked"] = "name and phone"
+            return f"For {s['party']} people, the manager will call you back. Please tell me your name and phone number.", None
+        if not s.get("called"):
+            s["called"] = True
+            db().put("bookings", id=new_id(), ws=ws, outlet=s["outlet"], party=s["party"], name=s["name"], phone=s["phone"], at=time.time(), state="call", source="guest chat")
+            engine.log(ws, s["outlet"], None, f"{s['name']} asked for a table for {s['party']}")
+            bump(ws)
+        return f"Thank you, {s['name']}. The manager will call you about a table for {s['party']}.", None
     if not s.get("date") or not s.get("time"):
         if s.get("time") and not s.get("date"):
             s["asked"] = "day"
@@ -254,10 +266,8 @@ def _book(ws, s):
     with db().tx():
         table = free_table(ws, s["outlet"], starts, s["party"])
         if table:
-            bid = new_id()
-            db().put("bookings", id=bid, ws=ws, outlet=s["outlet"], tbl=table, starts=starts, party=s["party"], name=s["name"], phone=s["phone"],
+            db().put("bookings", id=new_id(), ws=ws, outlet=s["outlet"], tbl=table, starts=starts, party=s["party"], name=s["name"], phone=s["phone"],
                      note=engine.label(s["dish"]) if s.get("dish") else None, at=time.time(), state="booked", source="guest chat")
-            engine.post(ws, "bookings", s["outlet"], "", {"kind": "booking", "id": bid})
             engine.log(ws, s["outlet"], None, f"Booked {s['name']}, {s['party']} people, {nice(starts)}, table {table}")
             bump(ws)
     s.pop("ready", None)

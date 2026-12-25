@@ -6,7 +6,7 @@ import re
 
 import requests
 
-from .config import AMBIGUOUS, DISHES, ITEMS, LANGS
+from .config import DISHES, ITEMS, LANGS
 
 BASE = "https://api.sarvam.ai"
 HTTP = requests.Session()
