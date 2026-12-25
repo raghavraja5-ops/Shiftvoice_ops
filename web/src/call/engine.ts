@@ -1,7 +1,9 @@
 import type { Line } from '@/lib/types'
 
 export type Phase = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'ended'
-export interface Card { title: string; detail: string; state: 'ask' | 'saved' }
+export interface Card { title: string; detail: string; state: 'form' | 'ask' | 'saved'; fields?: [string, string][]; missing?: string[] }
+/** What a call was started for, when a button already said it. */
+export type Topic = 'person' | 'limits'
 export interface CallView { phase: Phase; lines: Line[]; hearing: string; card: Card | null; muted: boolean; mic: boolean; error: string | null }
 
 /** One live call from this phone: the microphone goes out, the voice comes back, and either side can cut in. */
@@ -19,13 +21,13 @@ export class LiveCall {
   private generating = false; private leaving = false; private timer = 0; private stopped = -1
 
   /** Must be made inside a tap: phones only allow sound and the microphone after a touch. */
-  constructor(token: string, call?: string) {
+  constructor(token: string, call?: string, topic?: Topic) {
     void this.ctx.resume()
     this.outMeter.fftSize = 256
     this.out.connect(this.outMeter).connect(this.ctx.destination)
     this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/live`)
     this.ws.binaryType = 'arraybuffer'
-    this.ws.onopen = () => this.ws.send(JSON.stringify({ token, call }))
+    this.ws.onopen = () => this.ws.send(JSON.stringify({ token, call, topic }))
     this.ws.onmessage = e => typeof e.data === 'string' ? this.told(JSON.parse(e.data)) : this.play(e.data)
     this.ws.onclose = () => { if (!this.leaving) this.finish() }
     this.ws.onerror = () => { if (this.snap.phase === 'connecting') this.put({ error: 'Can’t connect the call. Check the internet and try again.' }) }

@@ -21,7 +21,7 @@ export function DemoPage() {
       <main className="flex min-h-0 flex-1 gap-4 lg:px-6 lg:pb-6">
         <section aria-label="Owner’s screen" className={cn('min-h-0 min-w-0 flex-1 lg:block', at === 'desk' ? 'block' : 'hidden')}>{d && <iframe key={d.people[0].token} src="/?as=meera" title="Owner’s screen" allow="microphone; autoplay; clipboard-write" className="size-full overflow-hidden bg-canvas lg:rounded-2xl" />}</section>
         <section aria-label="Staff phone" className={cn('min-h-0 w-full flex-col gap-3 lg:flex lg:w-[23.5rem]', at === 'phone' ? 'flex' : 'hidden')}>
-          <label className="px-4 lg:px-0"><span className="sr-only">Whose phone</span><Select value={who} onChange={e => setWho(e.target.value)}>{staff.map(p => <option key={p.key} value={p.key}>{p.name}’s phone, {p.lang}</option>)}</Select></label>
+          <label className="px-4 lg:px-0"><span className="sr-only">Whose phone</span><Select value={who} onChange={e => setWho(e.target.value)}>{staff.map(p => <option key={p.key} value={p.key}>{p.name}’s phone, {p.title.toLowerCase()}</option>)}</Select></label>
           {d && <iframe key={d.people[0].token + who} src={`/?as=${who}`} title="Staff phone" allow="microphone; autoplay" className="min-h-0 w-full flex-1 overflow-hidden bg-canvas lg:rounded-2xl" />}
         </section>
       </main>

@@ -21,7 +21,7 @@ const DemoPage = lazy(() => import('./demo/demo').then(m => ({ default: m.DemoPa
 const as = new URLSearchParams(location.search).get('as')
 const invite = new URLSearchParams(location.hash.slice(1)).get('join')
 if (invite) history.replaceState(null, '', '/')
-const TOKEN = 'sv.token3'
+const TOKEN = 'sv.token4'
 
 function App() {
   const [token, setToken] = useState<string | null>(() => as ? demo.get()?.people.find(p => p.key === as)?.token ?? null : saved.get(TOKEN))

@@ -25,6 +25,7 @@ create table if not exists notes(id text primary key, ws text, outlet text, pers
 create table if not exists payruns(ws text, outlet text, month text, by text, at real, total integer, primary key(ws, outlet, month));
 create table if not exists log(id integer primary key autoincrement, ws text, outlet text, person text, what text, allowed integer, at real);
 create table if not exists push(endpoint text primary key, ws text, person text, p256dh text, auth text, at real);
+create table if not exists asks(id text primary key, ws text, outlet text, person text, key text, value text, state text, by text, at real);
 create table if not exists usage(day text, scope text, n real, primary key(day,scope));
 """
 
@@ -46,10 +47,9 @@ class DB:
     def __init__(self):
         self.c, self.later = connect(), []
         self.c.executescript(SCHEMA)
-        have = {r["name"] for r in self.c.execute("pragma table_info(covers)")}
-        for k, t in (("pick", "text"), ("asked_at", "real"), ("urged", "integer")):  # added after the first version
-            if k not in have:
-                self.c.execute(f"alter table covers add column {k} {t}")
+        for table, k, t in (("covers", "pick", "text"), ("covers", "asked_at", "real"), ("covers", "urged", "integer"), ("people", "own", "text")):  # added after the first version
+            if k not in {r["name"] for r in self.c.execute(f"pragma table_info({table})")}:
+                self.c.execute(f"alter table {table} add column {k} {t}")
 
     def rows(self, sql, *a):
         with LOCK:

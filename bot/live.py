@@ -11,7 +11,7 @@ import simple_websocket
 from . import engine, speech
 from .agent import Agent
 
-HMM = set("hmm hm mm mhm haan han haa ha ok okay achha accha acha right yes yeah ji sari seri aama aam howdu hau sari हाँ हां हम्म अच्छा जी ठीक ஆமா சரி ம் ஹ்ம் ಹೌದು ಸರಿ ಹಾ ಹ್ಮ್".split())
+HMM = set("hmm hm mm mhm haan han haa ha ok okay achha accha acha right yes yeah ji sari seri aama aam howdu hau sari हाँ हां हम्म अच्छा जी ठीक ஆமா ஆமாங்க சரி சரிங்க ஓகே ம் ஹ்ம் ಹೌದು ಸರಿ ಹಾ ಹ್ಮ್".split())
 QUIET, GIVE_UP, LONGEST = 11, 24, 360  # seconds
 
 
@@ -32,16 +32,16 @@ def split(buf, first):
 
 
 class Live:
-    def __init__(self, ws, person, call):
+    def __init__(self, ws, person, call, topic=None):
         self.ws, self.p, self.call = ws, person, call
-        self.a = Agent(person, call)
+        self.a = Agent(person, call, topic)
         self.out, self.todo = threading.Lock(), queue.Queue()
         self.turn, self.stop, self.hold = 0, threading.Event(), []
         self.thinking, self.until, self.sent, self.saying = False, 0.0, 0.0, ""
         self.quiet, self.nudged, self.over, self.began = time.time(), False, False, time.time()
         self.t_final, self.waits = None, []
         self.mouth = speech.Mouth(self.audio, self.idle)
-        self.ears = speech.Ears(person["lang"], self.starts, self.partial, self.final)
+        self.ears = speech.Ears(person["lang"], lambda: self.a.lang, self.a.names(), self.starts, self.partial, self.final)
 
     # ---------- to the browser ----------
 
@@ -131,7 +131,7 @@ class Live:
         self.quiet, self.nudged = time.time() + 3, False if text else self.nudged
         if text:
             self.send(t="you", text=text, final=True)
-        self.todo.put((text, lang or speech.script(text or "") or ("en-IN" if speech.is_english(text) else self.a.lang), note, press, time.time()))
+        self.todo.put((text, lang or speech.choose(text, text, self.p["lang"], self.a.lang)[1], note, press, time.time()))
 
     # ---------- the turns ----------
 

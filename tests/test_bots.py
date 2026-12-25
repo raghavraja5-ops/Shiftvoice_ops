@@ -32,7 +32,7 @@ class Base(unittest.TestCase):
         return store.db().one("select * from calls where person=? and state='ringing'", f"{self.ws}.{key}")
 
     def gap(self):
-        """Ramesh can't come tomorrow, so the tandoor shift is empty and the first phone rings."""
+        """Ramesh can't come tomorrow, so the parotta shift is empty and the first phone rings."""
         engine.cannot_come(self.p("ramesh"), self.tomorrow("ramesh")["id"], "fever")
         return store.db().one("select * from covers where ws=? and state='calling'", self.ws)
 
@@ -58,7 +58,7 @@ class Cover(Base):
 
     def test_one_phone_at_a_time_then_the_manager(self):
         self.gap()
-        for key in ("murugan", "imran"):
+        for key in ("murugan", "senthil"):
             self.assertEqual(store.db().one("select count(*) n from calls where ws=? and state='ringing'", self.ws)["n"], 1)
             c = engine.answer(self.p(key), self.ringing(key)["id"])
             engine.decline(c, self.p(key), "busy")
@@ -94,7 +94,7 @@ class Cover(Base):
 
     def test_the_shift_goes_to_one_person_only(self):
         c = self.gap()
-        m, i = self.p("murugan"), self.p("imran")
+        m, i = self.p("murugan"), self.p("senthil")
         call = engine.answer(m, self.ringing("murugan")["id"])
         engine.take(call, m, "extra", 1300)
         with self.assertRaises(engine.Refuse):
@@ -102,7 +102,7 @@ class Cover(Base):
 
     def test_a_raised_offer_calls_everyone_again_once(self):
         c = self.gap()
-        for key in ("murugan", "imran"):
+        for key in ("murugan", "senthil"):
             x = engine.answer(self.p(key), self.ringing(key)["id"])
             engine.decline(x, self.p(key))
             engine.end(x["id"])
@@ -149,27 +149,27 @@ class Loop(Base):
     def test_no_answer_is_tried_once_more_then_the_manager(self):
         self.gap()
         self.ask("murugan", "missed")
-        self.ask("imran", "missed")
+        self.ask("senthil", "missed")
         self.assertEqual(self.cover()["state"], "calling")
         self.assertIsNone(self.ringing("murugan"))
         self.at(3)
         self.ask("murugan", "missed")
         self.at(3)
-        self.ask("imran", "missed")
+        self.ask("senthil", "missed")
         self.at(9)
         self.assertEqual(self.cover()["state"], "manager")
 
     def test_a_missed_call_can_be_returned(self):
         c = self.gap()
         self.ask("murugan", "missed")
-        self.ask("imran", "declined")
+        self.ask("senthil", "declined")
         self.assertEqual(view.state(self.p("murugan"), None)["missed"][0]["id"], c["id"])
         self.assertEqual(self.api("murugan", "do", kind="call_back", id=c["id"]).status_code, 200)
         m = self.p("murugan")
         engine.take(engine.answer(m, self.ringing("murugan")["id"]), m, "extra", 1200)
-        self.assertEqual(view.state(self.p("imran"), None)["missed"], [])
+        self.assertEqual(view.state(self.p("senthil"), None)["missed"], [])
         with self.assertRaises(engine.Refuse):
-            engine.call_back(self.p("imran"), c["id"])
+            engine.call_back(self.p("senthil"), c["id"])
 
     def test_a_person_never_called_cannot_ring_back(self):
         c = self.gap()
@@ -181,7 +181,7 @@ class Loop(Base):
         c = engine.answer(self.p("murugan"), self.ringing("murugan")["id"])
         self.assertEqual(engine.later(c, self.p("murugan"), 10), 10)
         engine.end(c["id"])
-        self.ask("imran", "declined")
+        self.ask("senthil", "declined")
         self.at(5)
         self.assertIsNone(self.ringing("murugan"))
         self.assertEqual(self.cover()["state"], "calling")
@@ -192,7 +192,7 @@ class Loop(Base):
         talk = engine.open_talk(self.p("murugan"))
         self.gap()
         self.assertIsNone(self.ringing("murugan"))
-        self.ask("imran", "declined")
+        self.ask("senthil", "declined")
         self.assertEqual(self.cover()["state"], "calling")
         engine.end(talk["id"])
         self.at()
@@ -201,16 +201,16 @@ class Loop(Base):
     def test_nobody_is_booked_twice_in_a_day(self):
         """Two shifts are empty on the same day and the same person is lined up for both."""
         self.gap()
-        engine.cannot_come(self.p("geeta"), self.tomorrow("geeta")["id"])
-        self.assertTrue(self.ringing("imran"))  # Murugan's phone is busy with the first one
-        i, m = self.p("imran"), self.p("murugan")
-        other = engine.answer(i, self.ringing("imran")["id"])
+        engine.cannot_come(self.p("kavitha"), self.tomorrow("kavitha")["id"])
+        self.assertTrue(self.ringing("senthil"))  # Murugan's phone is busy with the first one
+        i, m = self.p("senthil"), self.p("murugan")
+        other = engine.answer(i, self.ringing("senthil")["id"])
         engine.take(other, i, "extra", 1400)
         with self.assertRaises(engine.Refuse):
             engine.take({**other, "cover": store.db().one("select cover from calls where id=?", self.ringing("murugan")["id"])["cover"]}, i, "extra", 1400)
         c = self.ringing("murugan")
         engine.end(c["id"], "declined")
-        self.assertIsNone(self.ringing("imran"))
+        self.assertIsNone(self.ringing("senthil"))
         k = store.db().one("select * from covers where id=?", c["cover"])
         self.assertEqual((k["state"], [x["why"] for x in json.loads(k["people"]) if x["id"] == i["id"]]), ("manager", ["Already working that day"]))
         self.assertEqual(len([s for s in engine.shifts(self.ws, engine.iso(1), engine.iso(1), who=m["id"]) if s["state"] in engine.WORKING]), 0)
@@ -260,46 +260,46 @@ class Loop(Base):
         sid, k = self.cover()["shift"], self.p("karthik")
         for rs in (100, 9999):
             with self.assertRaises(engine.Refuse):
-                engine.pick(k, sid, self.p("imran")["id"], rs)
-        engine.pick(k, sid, self.p("imran")["id"], 1600)
+                engine.pick(k, sid, self.p("senthil")["id"], rs)
+        engine.pick(k, sid, self.p("senthil")["id"], 1600)
         self.assertIsNone(self.ringing("murugan"))
         self.assertIsNone(engine.shift(self.ws, sid)["person"])
-        self.ask("imran", "declined")
+        self.ask("senthil", "declined")
         self.assertEqual(self.cover()["state"], "manager")
         engine.pick(k, sid, self.p("murugan")["id"], 1300, agreed=True)
         self.assertEqual(engine.shift(self.ws, sid)["person"], self.p("murugan")["id"])
         self.assertEqual(view.state(self.p("murugan"), None)["hisaab"]["extra"], 1300)
         with self.assertRaises(access.Denied):
-            engine.pick(self.p("murugan"), sid, self.p("imran")["id"])
+            engine.pick(self.p("murugan"), sid, self.p("senthil")["id"])
 
     def test_only_the_owner_can_go_past_the_limits(self):
         self.gap()
         engine.change_rule(self.p("meera"), "max_covers", 1)
-        sid, i = self.cover()["shift"], self.p("imran")
+        sid, i = self.cover()["shift"], self.p("senthil")
         with self.assertRaisesRegex(engine.Refuse, "extra shifts"):
             engine.pick(self.p("karthik"), sid, i["id"])
         engine.pick(self.p("meera"), sid, i["id"])
-        engine.take(engine.answer(i, self.ringing("imran")["id"]), i, "extra", 1400)
+        engine.take(engine.answer(i, self.ringing("senthil")["id"]), i, "extra", 1400)
 
     def test_a_firm_no_is_not_asked_again(self):
         self.gap()
         c = engine.answer(self.p("murugan"), self.ringing("murugan")["id"])
         engine.decline(c, self.p("murugan"), "Out of town", firm=True)
         engine.end(c["id"])
-        c = engine.answer(self.p("imran"), self.ringing("imran")["id"])
-        engine.decline(c, self.p("imran"), "Wants more")
+        c = engine.answer(self.p("senthil"), self.ringing("senthil")["id"])
+        engine.decline(c, self.p("senthil"), "Wants more")
         engine.end(c["id"])
         engine.decide(self.p("karthik"), self.cover()["id"], "raise", 2000)
         self.assertIsNone(self.ringing("murugan"))
-        c = engine.answer(self.p("imran"), self.ringing("imran")["id"])
-        engine.decline(c, self.p("imran"), "Family function", firm=True)
+        c = engine.answer(self.p("senthil"), self.ringing("senthil")["id"])
+        engine.decline(c, self.p("senthil"), "Family function", firm=True)
         engine.end(c["id"])
         with self.assertRaisesRegex(engine.Refuse, "Nobody is left"):
             engine.decide(self.p("karthik"), self.cover()["id"], "raise", 2500)
         self.assertEqual(self.cover()["state"], "manager")
 
     def test_late_is_phoned_before_being_replaced(self):
-        s = next(x for x in engine.shifts(self.ws, engine.iso(1), engine.iso(1), IND) if x["station"] == "curry" and x["person"])
+        s = next(x for x in engine.shifts(self.ws, engine.iso(1), engine.iso(1), IND) if x["station"] == "biryani" and x["person"])
         key, start = s["person"].split(".")[1], engine.begins(s)
         tomorrow = start.date()
         with mock.patch.object(engine, "today", lambda: tomorrow):
@@ -324,8 +324,8 @@ class Loop(Base):
             self.gap()
             self.assertIsNone(self.ringing("murugan"))
             self.assertTrue(view.state(self.p("karthik"), None)["covers"][0]["asleep"])
-            engine.cannot_come(self.p("deepa"), self.tomorrow("deepa")["id"])
-            self.assertTrue(self.ringing("basavaraj") or store.db().one("select 1 from covers where ws=? and state='manager'", self.ws))
+            engine.cannot_come(self.p("valli"), self.tomorrow("valli")["id"])
+            self.assertTrue(self.ringing("saravanan") or store.db().one("select 1 from covers where ws=? and state='manager'", self.ws))
         self.at(moment=night + dt.timedelta(hours=7, minutes=31))
         self.assertTrue(self.ringing("murugan"))
 
@@ -354,9 +354,9 @@ class Loop(Base):
         self.assertTrue(self.ringing("murugan"))
 
     def test_a_changed_shift_needs_a_new_yes(self):
-        b = self.tomorrow("basavaraj") if self.has("basavaraj") else None
+        b = self.tomorrow("saravanan") if self.has("saravanan") else None
         x = b or self.tomorrow("murugan")
-        key, other = ("basavaraj", "prep") if b and b["station"] == "dosa" else ("basavaraj", "dosa") if b else ("murugan", "curry")
+        key, other = ("saravanan", "prep") if b and b["station"] == "dosa" else ("saravanan", "dosa") if b else ("murugan", "biryani")
         store.db().run("update shifts set state='confirmed' where id=?", x["id"])
         engine.set_shift(self.p("karthik"), {"id": x["id"], "person": self.p(key)["id"], "day": x["day"], "station": other})
         self.assertEqual(engine.shift(self.ws, x["id"])["state"], "planned")
@@ -382,9 +382,9 @@ class Notices(Base):
         self.assertEqual(self.to("murugan"), [push.SAY["ta-IN"]["ring"]])
         m = self.p("murugan")
         engine.take(engine.answer(m, self.ringing("murugan")["id"]), m, "extra", 1300)
-        self.assertEqual(self.to("ramesh"), [push.SAY["hi-IN"]["covered"]])
+        self.assertEqual(self.to("ramesh"), [push.SAY["ta-IN"]["covered"]])
         self.assertEqual(self.to("karthik"), ["Murugan is covering"])
-        self.assertEqual(self.to("divya") + self.to("imran"), [])
+        self.assertEqual(self.to("divya") + self.to("senthil"), [])
 
     def test_nothing_is_sent_for_a_change_that_was_only_checked(self):
         a = agent.Agent(self.p("karthik"), engine.open_talk(self.p("karthik")))
@@ -413,8 +413,8 @@ class Notices(Base):
         for u in ("http://fcm.googleapis.com/x", "https://127.0.0.1/x", "https://evil.example/fcm.googleapis.com", "https://fcm.googleapis.com.evil.example/x", "https://fcm.googleapis.com:8080/x", "https://a@evil.example/"):
             self.assertEqual(self.api("murugan", "push", endpoint=u, keys=k).status_code, 400, u)
         self.assertEqual(self.api("murugan", "push", endpoint="https://fcm.googleapis.com/fcm/send/1", keys=k).status_code, 200)
-        self.assertEqual(self.api("imran", "push", endpoint="https://fcm.googleapis.com/fcm/send/1", keys=k).status_code, 200)
-        self.assertEqual([x["person"].split(".")[1] for x in store.db().rows("select person from push")], ["imran"])
+        self.assertEqual(self.api("senthil", "push", endpoint="https://fcm.googleapis.com/fcm/send/1", keys=k).status_code, 200)
+        self.assertEqual([x["person"].split(".")[1] for x in store.db().rows("select person from push")], ["senthil"])
 
 
 class Pages(Base):
@@ -432,7 +432,7 @@ class Pages(Base):
 
 class Pay(Base):
     def test_an_advance_counts_only_once_approved(self):
-        g = self.p("geeta")
+        g = self.p("kavitha")
         due = engine.hisaab(self.ws, [g])[g["id"]]["total"]
         engine.ask_advance(g, 1000)
         self.assertEqual(engine.hisaab(self.ws, [g])[g["id"]]["total"], due)
@@ -488,8 +488,8 @@ class Access(Base):
             self.assertGreaterEqual(self.api(who, "call/" + c["id"]).status_code, 400)
 
     def test_a_removed_person_is_signed_out(self):
-        t = store.new_session(self.p("sunil"))
-        self.assertEqual(self.api("karthik", "team", remove=self.p("sunil")["id"]).status_code, 200)
+        t = store.new_session(self.p("mani"))
+        self.assertEqual(self.api("karthik", "team", remove=self.p("mani")["id"]).status_code, 200)
         self.assertEqual(self.web.get("/api/state", headers={"Authorization": "Bearer " + t}).status_code, 401)
 
 
@@ -537,7 +537,8 @@ class Voice(Base):
     def test_what_each_role_can_do_by_voice(self):
         by = {k: self.names(agent.Agent(self.p(k), engine.open_talk(self.p(k)))) for k in ("ramesh", "karthik", "meera")}
         self.assertFalse(by["ramesh"] & {"change_limit", "raise_offer", "look_pay", "put_on_shift", "settle_advance"})
-        self.assertNotIn("change_limit", by["karthik"])
+        self.assertFalse(by["ramesh"] & {"add_person", "change_station", "change_shift_time"})
+        self.assertNotIn("answer_limit_request", by["karthik"])
         self.assertIn("change_limit", by["meera"])
 
     def test_a_tool_the_role_lacks_is_refused(self):
@@ -550,7 +551,7 @@ class Voice(Base):
 
     def test_the_agent_never_receives_other_peoples_pay(self):
         text = agent.Agent(self.p("ramesh"), engine.open_talk(self.p("ramesh"))).system()
-        for x in ("murugan", "geeta"):
+        for x in ("murugan", "kavitha"):
             self.assertNotIn(self.p(x)["name"], text)
         self.assertNotIn("1,500", text)
 
@@ -572,7 +573,279 @@ class Voice(Base):
         self.assertTrue(any("May not be coming" in n["text"] for n in view.state(self.p("karthik"), None)["notes"]))
 
 
-class Language(unittest.TestCase):
+class Setup(Base):
+    """Limits, timings and new people, by voice and by tap."""
+    def talk(self, key):
+        a = agent.Agent(self.p(key), engine.open_talk(self.p(key)))
+        a.turn = 1
+        return a
+
+    def yes(self, a):
+        a.hears("ஆமா சரி", "ta-IN")
+        return a.settle("ஆமா சரி")
+
+    def do(self, a, tool, **k):
+        return a.act(tool, json.dumps(k))
+
+    def test_the_owner_changes_a_limit_after_a_yes(self):
+        a = self.talk("meera")
+        r = self.do(a, "change_limit", limit="max_extra", value=1800)
+        self.assertIn("offered extra pay", r["what_it_means"])
+        self.assertIn("only a day off", engine.effect(self.ws, "max_extra", 1000))
+        self.assertEqual(engine.rules(self.ws)["max_extra"], 1500)
+        self.assertTrue(self.yes(a))
+        self.assertEqual(view.state(self.p("meera"), "all")["limits"]["max_extra"], 1800)
+
+    def test_every_limit_on_the_screen_can_be_changed_by_voice(self):
+        for tool, args, key, want in (("change_limit", {"limit": "min_rest", "value": 9}, "min_rest", 9), ("change_limit", {"limit": "max_covers", "value": 3}, "max_covers", 3), ("change_limit", {"limit": "paid_leaves", "value": 2}, "paid_leaves", 2),
+                                      ("change_limit", {"limit": "check_at", "value": 19}, "check_at", 19), ("change_calling", {"setting": "auto", "on": False}, "auto", False), ("change_calling", {"setting": "quiet", "on": True}, "quiet", True),
+                                      ("change_days_off", {"day": "Friday", "can_take_off": False}, "no_off", [4, 5, 6])):
+            a = self.talk("meera")
+            self.do(a, tool, **args)
+            self.yes(a)
+            self.assertEqual(engine.rules(self.ws)[key], want, tool)
+
+    def test_values_that_make_no_sense_are_refused(self):
+        a = self.talk("meera")
+        for tool, args in (("change_limit", {"limit": "max_extra", "value": 50000}), ("change_limit", {"limit": "min_rest", "value": 2}), ("change_station", {"station": "meals", "outlet": IND, "start": "10:00"}),
+                           ("change_station", {"station": "parotta", "outlet": IND, "start": "22:00", "end": "23:00"}), ("change_station", {"station": "parotta", "outlet": IND, "start": "noon"}), ("raise_offer", {"rupees": 9000, "station": "parotta", "day": "tomorrow"})):
+            self.assertTrue({"refused", "error"} & set(self.do(a, tool, **args)), (tool, args))
+        self.assertFalse(a.staged)
+
+    def test_a_manager_asks_and_the_owner_decides(self):
+        a = self.talk("karthik")
+        self.do(a, "change_limit", limit="max_extra", value=2000)
+        self.yes(a)
+        self.assertEqual(engine.rules(self.ws)["max_extra"], 1500)
+        self.assertEqual(view.state(self.p("divya"), None)["asks"], [])
+        ask = view.state(self.p("meera"), "all")["asks"][0]
+        self.assertEqual(self.api("karthik", "do", kind="settle_ask", id=ask["id"], yes=True).status_code, 403)
+        o = self.talk("meera")
+        self.do(o, "answer_limit_request", name="Karthik", agree=True)
+        self.yes(o)
+        self.assertEqual(engine.rules(self.ws)["max_extra"], 2000)
+        self.assertEqual(view.state(self.p("meera"), "all")["asks"], [])
+
+    def test_a_manager_cannot_ask_for_the_other_outlet(self):
+        with self.assertRaises(access.Denied):
+            engine.ask_limit(self.p("karthik"), "stations", {"outlet": KOR, "station": "dosa", "start": 480})
+
+    def test_new_hours_move_coming_shifts_and_ask_again(self):
+        was = [s for s in engine.shifts(self.ws, engine.iso(1), engine.iso(13), IND) if s["station"] == "parotta"]
+        a = self.talk("meera")
+        self.do(a, "change_station", station="parotta", outlet=IND, start="4 pm")
+        self.yes(a)
+        for s in was:
+            x = engine.shift(self.ws, s["id"])
+            self.assertEqual((x["start"], x["end"], x["state"]), (960, 1380, "planned"))
+        other = next(s for s in engine.shifts(self.ws, engine.iso(1), engine.iso(1), KOR) if s["station"] == "parotta")
+        self.assertEqual(other["start"], 900)
+        engine.set_shift(self.p("karthik"), {"person": self.p("murugan")["id"], "day": engine.iso(1), "station": "parotta"})
+        self.assertEqual(self.tomorrow("murugan")["start"], 960)
+
+    def test_new_hours_never_cut_into_someones_rest(self):
+        m, k = self.p("murugan"), self.p("karthik")
+        for off in (3, 4):
+            for s in engine.shifts(self.ws, engine.iso(off), engine.iso(off), who=m["id"]):
+                store.db().run("delete from shifts where id=?", s["id"])
+        engine.set_shift(k, {"person": m["id"], "day": engine.iso(3), "station": "parotta"})
+        engine.set_shift(k, {"person": m["id"], "day": engine.iso(4), "station": "biryani"})
+        with self.assertRaisesRegex(engine.Refuse, "hours of rest"):
+            engine.change_rule(self.p("meera"), "stations", {"outlet": IND, "station": "biryani", "start": 7 * 60})
+        self.assertEqual(engine.hours(self.ws, IND, "biryani")["start"], 540)
+
+    def test_one_shift_can_start_later(self):
+        a = self.talk("karthik")
+        self.do(a, "change_shift_time", name="Ramesh", day="tomorrow", start="16:30")
+        self.yes(a)
+        s = self.tomorrow("ramesh")
+        self.assertEqual((s["start"], s["end"], s["state"]), (990, 1380, "planned"))
+        self.assertTrue(self.ringing("ramesh"))
+        self.assertEqual(engine.hours(self.ws, IND, "parotta")["start"], 900)
+
+    def test_a_higher_offer_for_one_shift_while_still_calling(self):
+        self.gap()
+        a = self.talk("karthik")
+        self.do(a, "raise_offer", rupees=2000, station="parotta", day="tomorrow")
+        self.yes(a)
+        self.assertEqual(store.db().one("select cap from covers where ws=? and state='calling'", self.ws)["cap"], 2000)
+        self.assertEqual(engine.rules(self.ws)["max_extra"], 1500)
+
+    def test_a_person_is_added_detail_by_detail(self):
+        a = self.talk("meera")
+        r = self.do(a, "add_person", name="Kathir", name_own="கதிர்")
+        self.assertEqual(r["still_need"][0], "what work they'll do")
+        r = self.do(a, "add_person", station="parotta")
+        self.assertEqual(r["still_need"], ["which outlet", "which language they speak", "monthly pay"])
+        self.do(a, "add_person", outlet=KOR, language="Tamil")
+        self.assertFalse(a.staged)
+        r = self.do(a, "add_person", monthly_pay=2200)
+        self.assertIn("can't be right", r["refused"])
+        r = self.do(a, "add_person", monthly_pay=22000)
+        for x in ("Kathir", "Parotta master", "Koramangala", "Tamil", "₹22,000"):
+            self.assertIn(x, r["next"])
+        self.assertEqual([v for _, v in r["card"]["fields"]], ["Parotta master", "Koramangala", "Parotta", "Tamil", "₹22,000"])
+        self.assertIsNone(store.db().one("select 1 from people where ws=? and name='Kathir'", self.ws))
+        a.turn += 1
+        self.do(a, "add_person", monthly_pay=21000)  # corrected before the yes
+        self.yes(a)
+        p = store.db().one("select * from people where ws=? and name='Kathir'", self.ws)
+        self.assertEqual((p["outlet"], p["pay"], p["lang"], json.loads(p["skills"]), p["own"]), (KOR, 21000, "ta-IN", ["parotta"], "கதிர்"))
+        self.assertEqual((a.form, a.spelt(p)), ({}, "கதிர்"))
+
+    def test_a_yes_to_something_never_set_up_saves_nothing(self):
+        a = self.talk("meera")
+        self.do(a, "add_person", name="Kathir", station="parotta", outlet=KOR, language="Tamil", monthly_pay=22000)
+        a.hears("இல்ல சம்பளம் 21000", "ta-IN")
+        a._add("கதிர், parotta master, ₹21,000 சம்பளம், சரியா?")  # it said the new amount without using the tool
+        self.assertFalse(self.yes(a))
+        self.assertIsNone(store.db().one("select 1 from people where ws=? and name='Kathir'", self.ws))
+        self.do(a, "add_person", monthly_pay=21000)
+        a._add("கதிர், ₹21,000 சம்பளம், சரியா?")
+        self.assertTrue(self.yes(a))
+        self.assertEqual(store.db().one("select pay from people where ws=? and name='Kathir'", self.ws)["pay"], 21000)
+
+    def test_everything_it_offers_to_do_it_can_do(self):
+        self.gap()
+        calls = [engine.open_talk(self.p(k)) for k in ("ramesh", "karthik", "meera")] + [engine.answer(self.p("murugan"), self.ringing("murugan")["id"])]
+        for k, c in zip(("ramesh", "karthik", "meera", "murugan"), calls):
+            a = agent.Agent(self.p(k), c)
+            for t in a.tools():
+                self.assertTrue(hasattr(a, "do_" + t["function"]["name"]), t["function"]["name"])
+
+    def test_a_correction_never_saves_the_old_amount(self):
+        for tool, one, two in (("change_limit", {"limit": "max_extra", "value": 1800}, {"limit": "max_extra", "value": 1800}), ("give_advance", {"name": "Ramesh", "rupees": 1000}, {"name": "Ramesh", "rupees": 1000})):
+            a = self.talk("meera")
+            self.do(a, tool, **one)
+            a._add("சரியா?")
+            a.hears("இல்ல, 1700", "ta-IN")
+            with mock.patch.object(a, "label", return_value="OTHER"):
+                self.assertFalse(a.settle("இல்ல, 1700"))
+            self.assertFalse(self.do(a, tool, **two).get("saved"), tool)  # the model repeats itself; it still isn't a yes
+
+    def test_details_are_read_out_of_plain_speech(self):
+        a = agent.Agent(self.p("meera"), engine.open_talk(self.p("meera")), "person")
+        for said, read, need in (("பேரு கதிர், பரோட்டா மாஸ்டர்", "NAME: Kathir\nNAME_OWN: கதிர்\nSTATION: parotta (parotta master)\nLANGUAGE: Tamil", 3), ("கோரமங்கலால", "OUTLET: koramangala", 2), ("மத்தவங்களுக்கு எவ்வளவு?", "NONE", 2), ("தமிழ், 22,000 ரூபாய்", "LANGUAGE: Tamil\nPAY: 22,000", 0)):
+            a.hears(said, "ta-IN")
+            replies = [[("text", read)], [("text", "சரிங்க.")]]
+            with mock.patch.object(speech, "stream_chat", lambda *_, **__: iter(replies.pop(0))):
+                list(a.think(threading.Event(), []))
+            self.assertEqual(len(a.form_state()[1]), need, said)
+        self.assertEqual((a.form["name"], a.form["pay"], a.form["outlet"], len(a.staged)), ("Kathir", 22000, KOR, 1))
+
+    def test_no_and_a_new_amount_corrects_the_form(self):
+        a = self.talk("karthik")
+        self.do(a, "add_person", name="Bala", station="service", language="Tamil", monthly_pay=5000)
+        a._add("₹5,000, சரியா?")
+        a.turn += 1
+        a.hears("இல்ல 15000", "ta-IN")
+        with mock.patch.object(a, "label", return_value="NO"):
+            self.assertFalse(a.settle("இல்ல 15000"))
+        replies = [[("text", "NONE")], [("text", "பாலா, ₹15,000, சரியா?")]]
+        with mock.patch.object(speech, "stream_chat", lambda *_, **__: iter(replies.pop(0))):
+            list(a.think(threading.Event(), []))
+        a.turn += 1
+        self.assertTrue(self.yes(a))
+        self.assertFalse(a.adding())
+        self.assertEqual(store.db().one("select pay from people where ws=? and name='Bala'", self.ws)["pay"], 15000)
+
+    def test_the_word_for_name_is_not_part_of_the_name(self):
+        for own, en, want in (("பெருக்கதிர்", "Perukkathir", "கதிர்"), ("பேவ் கதிர்", "Pav Kathir", "கதிர்"), ("பெருமாள்", "Perumal", "பெருமாள்"), ("கதிர்", "Kathir", "கதிர்")):
+            a = agent.Agent(self.p("meera"), engine.open_talk(self.p("meera")), "person")
+            a.hears(own, "ta-IN")
+            with mock.patch.object(speech, "stream_chat", lambda *_, **__: iter([("text", f"NAME: {en}\nNAME_OWN: {own}")])), mock.patch.object(speech, "spell", return_value=None):
+                got = a.fill()
+            self.assertEqual((got["name_own"], got["name"]), (want, "Perumal" if en == "Perumal" else got["name"]))
+            self.assertIn(got["name"].lower(), ("kathir", "perumal"))
+
+    def test_the_english_spelling_matches_what_was_said(self):
+        for a, b, same in (("Kathir", "Kadir", True), ("Kavin", "Kavitha", False), ("Bala", "Paala", True), ("Manikandan", "Manigandan", True), ("Selvi", "Senthil", False)):
+            self.assertEqual(agent.sounds(a) == agent.sounds(b), same, a)
+
+    def test_nobody_is_made_a_manager_by_mistake(self):
+        for said, read, want in (("கல்பனா, கவுண்டர்", "NAME: Kalpana\nROLE: manager\nSTATION: counter", "staff"), ("ரவி, புது மேனேஜர்", "NAME: Ravi\nROLE: manager", "manager")):
+            a = agent.Agent(self.p("meera"), engine.open_talk(self.p("meera")), "person")
+            a.hears(said, "ta-IN")
+            replies = [[("text", read)], [("text", "சரிங்க.")]]
+            with mock.patch.object(speech, "stream_chat", lambda *_, **__: iter(replies.pop(0))):
+                list(a.think(threading.Event(), []))
+            self.assertEqual(a.form["role"], want)
+        a.hears("தமிழ், 15000", "ta-IN")  # said outright, so it's kept even if the reading misses it
+        with mock.patch.object(speech, "stream_chat", lambda *_, **__: iter([("text", "NONE")])):
+            self.assertEqual(a.fill(), {"language": "ta-IN", "monthly_pay": 15000})
+
+    def test_nothing_goes_into_the_form_on_a_guess(self):
+        a = agent.Agent(self.p("meera"), engine.open_talk(self.p("meera")), "person")
+        self.assertFalse(a.adding())  # it speaks first
+        a.hears("பேரு கதிர், பரோட்டா மாஸ்டர்", "ta-IN")
+        self.assertTrue(a.adding())
+        r = self.do(a, "add_person", name="Kathir", station="parotta", outlet=IND, language="Tamil", monthly_pay=20000)
+        self.assertEqual(r["still_need"], ["which outlet", "which language they speak", "monthly pay"])
+        self.do(a, "add_person", stop=True)
+        self.assertEqual((a.form, a.adding()), ({}, False))
+
+    def test_adding_people_follows_the_role(self):
+        a = self.talk("karthik")
+        self.do(a, "add_person", name="Kathir", station="dosa", outlet=KOR, language="Tamil", monthly_pay=18000)
+        self.yes(a)
+        p = store.db().one("select * from people where ws=? and name='Kathir'", self.ws)
+        self.assertEqual((p["role"], p["outlet"]), ("staff", IND))
+        self.assertIn("already a Murugan", self.do(a, "add_person", name="murugan")["refused"])
+        self.assertIn("doesn't have meals", self.do(a, "add_person", name="Bala", station="meals")["refused"])
+        self.assertIn("error", self.do(self.talk("ramesh"), "add_person", name="Bala"))
+
+    def test_the_form_and_the_voice_share_the_same_checks(self):
+        ok = {"name": "Bala", "role": "staff", "outlet": KOR, "lang": "ta-IN", "pay": 20000, "skills": ["meals"]}
+        for bad in ({"pay": 200}, {"name": "Murugan"}, {"skills": ["biryani"]}, {"name": "123"}):
+            self.assertEqual(self.api("meera", "team", **{**ok, **bad}).status_code, 409, bad)
+        self.assertEqual(self.api("meera", "team", **ok).status_code, 200)
+
+
+class Language(Base):
+    def test_a_borrowed_word_never_changes_the_language(self):
+        for own, auto in (("இல்ல, தேங்க்ஸ்.", "Illa, thanks."), ("ஆமா, வரேன்.", "Aamaam, varen."), ("சரி, ஓகே, பை.", "Sari okay, bye."), ("ஓகே, தேங்க்யூ, பாய்.", "Okay. Thank you. Bye."), ("அட்வான்ஸ் எவ்வளோ?", "Advance evvalavu eduthirukken?"), ("எஸ்", "Yes.")):
+            self.assertEqual(speech.choose(own, auto, "ta-IN"), (own, "ta-IN"), auto)
+
+    def test_a_real_change_of_language_is_followed(self):
+        self.assertEqual(speech.choose("கேன் யூ", "Can you list who is coming tomorrow?", "ta-IN", "ta-IN", 1.0), ("Can you list who is coming tomorrow?", "en-IN"))
+        self.assertEqual(speech.choose("ஓகே", "Okay. Thank you.", "ta-IN", "en-IN"), ("Okay. Thank you.", "en-IN"))
+        self.assertEqual(speech.choose("இல்ல, நான் வரேன்", "Illa, naan varen", "ta-IN", "en-IN")[1], "ta-IN")
+        self.assertEqual(speech.choose("இங்கிலீஷ்ல பேசுங்க", "English la pesunga", "ta-IN")[1], "en-IN")
+
+    def test_an_answer_in_the_wrong_language_is_never_spoken(self):
+        for lines, want in (([[("text", "No problem, Lakshmi. Someone else will be called.")], [("text", "பரவால்லங்க, வேற ஆள கூப்பிடுறோம்.")]], "பரவால்லங்க, வேற ஆள கூப்பிடுறோம்."),
+                            ([[("text", "Your shift is tomorrow evening.")]] * 2, "நாளைக்கு சாயங்காலம் shift.")):
+            a = agent.Agent(self.p("lakshmi"), engine.open_talk(self.p("lakshmi")))
+            a.hears("இல்ல, தேங்க்ஸ்", "ta-IN")
+            with mock.patch.object(speech, "stream_chat", lambda *_, **__: iter(lines.pop(0))), mock.patch.object(speech, "translate", lambda *_: "நாளைக்கு சாயங்காலம் shift."):
+                self.assertEqual("".join(v for k, v in a.think(threading.Event(), []) if k == "text"), want)
+
+    def test_letters_of_another_script_are_caught(self):
+        a = agent.Agent(self.p("meera"), engine.open_talk(self.p("meera")))
+        self.assertTrue(a.astray("நாளைக்கு இண்டிरानगरல எல்லாரும் வராங்க."))
+        self.assertFalse(a.astray("நாளைக்கு Indiranagar-ல 9 shift-உம் ஓகேங்க, ₹1200."))
+        self.assertFalse(a.astray("ஓகே Meera."))
+        with mock.patch.object(speech, "spell", lambda t, to: "<" + t + ">"):
+            self.assertEqual(speech.into("இண்டிरानगरல வராங்க", "ta-IN"), "இண்டி<रानगर>ல வராங்க")
+
+    def test_times_are_said_the_way_people_say_them(self):
+        self.assertEqual(speech.local("3 pm to 11 pm, சரியா?", "ta-IN"), "மதியம் 3 மணியில இருந்து ராத்திரி 11 மணி வரைக்கும், சரியா?")
+        self.assertEqual(speech.local("afternoon 2 pm to night 10 pm வரைக்கும்", "ta-IN").count("afternoon"), 0)
+        self.assertEqual(speech.local("காலை 7 am-க்கு வாங்க.", "ta-IN"), "காலை 7 மணிக்கு வாங்க.")
+        self.assertEqual(speech.local("3 pm to 11 pm", "en-IN"), "3 pm to 11 pm")
+
+    def test_everyone_coming_is_never_said_as_nobody_coming(self):
+        self.assertEqual(speech.local("கோரமங்கலால யாரும் வரல.", "ta-IN"), "கோரமங்கலால எல்லாரும் வராங்க.")
+        self.assertIn("யாரும் வரல", speech.local("நாளைக்கு parotta-க்கு யாரும் வரல.", "ta-IN"))
+
+    def test_background_talk_is_not_passed_on(self):
+        a = agent.Agent(self.p("murugan"), engine.open_talk(self.p("murugan")))
+        a.hears("இங்கேயே ஊறக்கூடாது", "ta-IN")
+        with mock.patch.object(a, "label", return_value="NO"):
+            self.assertIn("refused", a.act("ask_manager", '{"message":"something odd"}'))
+            a.keep_word()
+        self.assertEqual(view.state(self.p("karthik"), None)["notes"], [])
+
     def test_names_and_amounts_are_read_well(self):
         self.assertEqual(speech.script("நாளைக்கு shift"), "ta-IN")
         self.assertTrue(speech.is_english("can you come tomorrow"))

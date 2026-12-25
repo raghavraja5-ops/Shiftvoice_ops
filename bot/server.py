@@ -10,9 +10,9 @@ import simple_websocket
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 from . import access, engine, push, speech, view
-from .config import LANGS, OUTLETS, STATIONS
+from .config import LANGS, OUTLETS
 from .live import Live
-from .store import bump, db, hashed, new_id, new_session, spend, who
+from .store import bump, db, hashed, new_session, spend, who
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder=None)
@@ -105,7 +105,7 @@ def demo():
         raise Bad("Too many new demos from this network today.", 429)
     ws = engine.create_demo()
     ppl = db().rows("select * from people where ws=? order by rowid", ws)
-    return jsonify(people=[{"key": p["id"].split(".")[1], "name": p["name"], "role": p["role"], "role_name": access.ROLES[p["role"]],
+    return jsonify(people=[{"key": p["id"].split(".")[1], "name": p["name"], "role": p["role"], "role_name": access.ROLES[p["role"]], "title": engine.title(p),
                             "outlet": OUTLETS.get(p["outlet"], "All outlets"), "lang": LANGS[p["lang"]][0], "token": new_session(p)} for p in ppl])
 
 
@@ -180,7 +180,11 @@ def do():
     elif kind == "reply":
         engine.reply(p, i, d.get("text"))
     elif kind == "limit":
-        engine.change_rule(p, d.get("key"), d.get("value"))
+        return jsonify(means=engine.change_rule(p, d.get("key"), d.get("value")))
+    elif kind == "ask_limit":
+        engine.ask_limit(p, d.get("key"), d.get("value"))
+    elif kind == "settle_ask":
+        engine.settle_ask(p, i, bool(d.get("yes")))
     else:
         raise Bad("I don't know that button.")
     return jsonify(ok=True)
@@ -263,7 +267,7 @@ def live():
             return no("This demo has used its calls for today. Everything else still works.")
         LINES[p["id"]] = True
         try:
-            Live(ws, p, engine.answer(p, str(d["call"])) if d.get("call") else engine.open_talk(p)).run()
+            Live(ws, p, engine.answer(p, str(d["call"])) if d.get("call") else engine.open_talk(p), d.get("topic")).run()
         except engine.Refuse as e:
             return no(str(e))
         finally:
@@ -296,25 +300,8 @@ def team():
         if not x or not access.can_manage(p, x["role"], x["outlet"]):
             raise access.Denied("team.manage", "You can't make a link for that person.")
         return invite(p, x)
-    name, role = " ".join(str(d.get("name") or "").split())[:40], d.get("role")
-    outlet = None if role == "owner" else (p["outlet"] or d.get("outlet"))
-    if not name or role not in access.ROLES or (role != "owner" and outlet not in OUTLETS):
-        raise Bad("Give a name, a role and an outlet.")
-    if not access.can_manage(p, role, outlet):
-        raise access.Denied("team.manage", "Only the owner can add a manager or an owner.")
-    skills = [k for k in d.get("skills") or [] if k in STATIONS] if role == "staff" else []
-    if role == "staff" and not skills:
-        raise Bad("Pick at least one station.")
-    pay, pid = num(d.get("pay")) or 0, new_id()
-    if not 0 <= pay <= 500000:
-        raise Bad("Check the monthly pay.")
-    with db().tx():
-        if db().one("select count(*) n from people where ws=? and active=1", p["ws"])["n"] >= 40:
-            raise Bad("This demo is limited to 40 people.")
-        db().put("people", id=pid, ws=p["ws"], name=name, role=role, outlet=outlet, lang=d.get("lang") if d.get("lang") in LANGS else "en-IN", pay=pay, skills=json.dumps(skills), invited_by=p["id"])
-        engine.log(p["ws"], outlet, p, f"Invited {name} as {access.ROLES[role]}")
-        bump(p["ws"])
-    return invite(p, {"id": pid, "name": name})
+    role = d.get("role")
+    return invite(p, engine.add_person(p, d.get("name"), role, d.get("outlet"), d.get("lang"), num(d.get("pay")), d.get("skills") if isinstance(d.get("skills"), list) else []))
 
 
 def invite(p, x):

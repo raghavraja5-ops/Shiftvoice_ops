@@ -34,8 +34,8 @@ export const WORDS: Record<Lang, Words> = {
   },
 }
 const STATION: Partial<Record<Lang, Record<string, string>>> = {
-  'hi-IN': { tandoor: 'तंदूर', curry: 'करी', dosa: 'डोसा', prep: 'तैयारी', counter: 'काउंटर', service: 'सर्विस', cleaning: 'सफ़ाई' },
-  'ta-IN': { tandoor: 'தந்தூர்', curry: 'கறி', dosa: 'தோசை', prep: 'தயாரிப்பு', counter: 'கவுண்டர்', service: 'சர்வீஸ்', cleaning: 'சுத்தம்' },
-  'kn-IN': { tandoor: 'ತಂದೂರ್', curry: 'ಕರಿ', dosa: 'ದೋಸೆ', prep: 'ತಯಾರಿ', counter: 'ಕೌಂಟರ್', service: 'ಸರ್ವಿಸ್', cleaning: 'ಸ್ವಚ್ಛತೆ' },
+  'hi-IN': { parotta: 'परोटा', biryani: 'बिरयानी', dosa: 'डोसा', meals: 'मील्स', prep: 'तैयारी', counter: 'काउंटर', service: 'सर्विस', cleaning: 'सफ़ाई' },
+  'ta-IN': { parotta: 'பரோட்டா', biryani: 'பிரியாணி', dosa: 'தோசை', meals: 'மீல்ஸ்', prep: 'கிச்சன் உதவி', counter: 'கவுண்டர்', service: 'சர்வீஸ்', cleaning: 'சுத்தம்' },
+  'kn-IN': { parotta: 'ಪರೋಟ', biryani: 'ಬಿರಿಯಾನಿ', dosa: 'ದೋಸೆ', meals: 'ಮೀಲ್ಸ್', prep: 'ತಯಾರಿ', counter: 'ಕೌಂಟರ್', service: 'ಸರ್ವಿಸ್', cleaning: 'ಸ್ವಚ್ಛತೆ' },
 }
 export const stationName = (lang: Lang, id: string, name: string) => STATION[lang]?.[id] ?? name

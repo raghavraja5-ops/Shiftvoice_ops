@@ -64,7 +64,7 @@ const Tab = ({ t, on, n }: { t: Place; on: boolean; n: number }) => (
 
 export function Shell({ children, leave }: { children: ReactNode; leave: () => void }) {
   const { d } = useLead(), [at] = useLocation(), talk = useTalk()
-  const todo = d.covers.filter(c => c.state === 'manager').length + d.unreached.length + d.advances.length + d.notes.length
+  const todo = d.covers.filter(c => c.state === 'manager').length + d.unreached.length + d.advances.length + d.notes.length + (d.me.role === 'owner' ? d.asks.length : 0)
   const n = (t: Place) => t.to === '/' ? todo : 0
   return (
     <div className="min-h-dvh lg:pl-60">
@@ -72,14 +72,14 @@ export function Shell({ children, leave }: { children: ReactNode; leave: () => v
         <OutletMenu />
         <nav aria-label="Main" className="mt-6 grid gap-1">{NAV.map(t => { const on = at === t.to; return (
           <Link key={t.to} href={t.to} aria-current={on ? 'page' : undefined} className={cn('press flex h-10 items-center gap-3 rounded-xl px-4 text-sm font-medium', on ? 'bg-well-2' : 'text-ink-2 hover:bg-well hover:text-ink')}><t.Icon weight={on ? 'fill' : 'regular'} className="size-5" /><span className="flex-1">{t.name}</span><Waiting n={n(t)} /></Link>) })}</nav>
-        <div className="mt-auto grid gap-3"><Button look="primary" size="call" onClick={talk} icon={<Voice className="-ml-2" />}>Talk</Button><AccountMenu wide leave={leave} /></div>
+        <div className="mt-auto grid gap-3"><Button look="primary" size="call" onClick={() => talk()} icon={<Voice className="-ml-2" />}>Talk</Button><AccountMenu wide leave={leave} /></div>
       </aside>
       <header className="pt-safe sticky top-0 z-20 border-b border-line bg-canvas lg:hidden"><div className="flex h-16 items-center justify-between gap-4 px-4"><OutletMenu /><AccountMenu leave={leave} /></div><Offline /></header>
       <div className="hidden lg:block"><Offline /></div>
       <main className="mx-auto w-full max-w-6xl px-4 pt-6 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:px-10 lg:pt-10 lg:pb-16">{children}</main>
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-canvas pb-[env(safe-area-inset-bottom)] lg:hidden"><div className="mx-auto flex h-18 max-w-lg items-stretch px-2">
         <Tab t={PHONE[0]} on={at === PHONE[0].to} n={todo} /><Tab t={PHONE[1]} on={at === PHONE[1].to} n={0} />
-        <button type="button" onClick={talk} aria-label="Talk to ShiftVoice" className="press mx-1 my-auto grid size-14 shrink-0 place-items-center rounded-xl bg-ink text-canvas"><Voice className="size-11 bar-4" /></button>
+        <button type="button" onClick={() => talk()} aria-label="Talk to ShiftVoice" className="press mx-1 my-auto grid size-14 shrink-0 place-items-center rounded-xl bg-ink text-canvas"><Voice className="size-11 bar-4" /></button>
         <Tab t={PHONE[2]} on={at === PHONE[2].to} n={0} /><Tab t={PHONE[3]} on={at === PHONE[3].to} n={0} />
       </div></nav>
     </div>

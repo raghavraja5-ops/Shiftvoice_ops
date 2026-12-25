@@ -13,11 +13,11 @@ from urllib.parse import urlencode
 import requests
 from websockets.sync.client import connect
 
-from .config import LANGS, PEOPLE, STATIONS
+from .config import LANGS, OUTLETS, STATIONS
 
 HTTP = requests.Session()
 HTTP.mount("https://", requests.adapters.HTTPAdapter(pool_connections=4, pool_maxsize=32))
-TERMS = ([p[1] for p in PEOPLE if p[2] != "owner"] + [s[0].lower() for s in STATIONS.values()] + ["shift", "leave", "extra", "advance", "hisaab", "chhutti", "rupees"])[:50]
+TERMS = [s[0].lower() for s in STATIONS.values()] + list(OUTLETS.values()) + ["shift", "leave", "extra pay", "advance", "limit", "salary", "rupees", "parotta master"]
 RATE = 24000  # samples a second of the voice going out
 
 
@@ -82,14 +82,32 @@ def stream_chat(messages, tools, hold=None, max_tokens=260, temperature=0.6):
         yield "tools", list(calls.values())
 
 
-def translate(text, lang):
-    """Any supported language into English, for the manager's view of a call."""
-    if not ready() or lang == "en-IN" or not text:
+def translate(text, lang, to="en-IN"):
+    """From one supported language into another, the way people speak it."""
+    if not ready() or lang == to or not text:
         return None
     try:
         r = HTTP.post("https://api.sarvam.ai/translate", headers=_head(), timeout=(4, 10),
-                      json={"input": text[:900], "source_language_code": lang, "target_language_code": "en-IN", "model": "mayura:v1", "mode": "modern-colloquial"})
+                      json={"input": text[:900], "source_language_code": lang, "target_language_code": to, "model": "mayura:v1", "mode": "modern-colloquial"})
         return r.json().get("translated_text") if r.status_code == 200 else None
+    except (requests.RequestException, ValueError):
+        return None
+
+
+def into(text, lang):
+    """A sentence that came out in the wrong language, put right as well as it can be."""
+    if script(text) == lang:  # only some letters are off: respell those pieces
+        span = LANGS[lang][2]
+        bad = r"[^\W\d_A-Za-zÀ-ɏ" + (f"{span[0]}-{span[1]}" if span else "") + r"][\u0900-\u0dff]*?(?=[\s\d.,!?]|$|[" + (f"{span[0]}-{span[1]}" if span else "") + "])"
+        return re.sub(bad, lambda m: spell(m[0], lang) or "", text)
+    return (translate(text, script(text) or "en-IN", lang) or text).strip()
+
+
+def spell(text, to, src="auto"):
+    """The same sounds in another script, for names."""
+    try:
+        r = HTTP.post("https://api.sarvam.ai/transliterate", headers=_head(), timeout=(3, 5), json={"input": text[:80], "source_language_code": script(text) or "en-IN" if src == "auto" else src, "target_language_code": to})
+        return (r.json().get("transliterated_text") or "").strip(" .") or None if r.status_code == 200 else None
     except (requests.RequestException, ValueError):
         return None
 
@@ -108,7 +126,13 @@ def english(text, about="Speaker: a restaurant worker. Listener: the manager."):
 
 # ---------- which language ----------
 
-ENGLISH = set("i you we he she it they is are am was be do does did have has can can't could will won't would should not no yes yeah yep okay ok sure the a an my your me to for from in on at of and but or if so what when where who why how much many tomorrow today day off come coming work working shift pay money please thanks thank hello hi hey sorry get give need want that this there then because leave late early call back tell ask know think just more than really not".split())
+# English words every kitchen uses in any language. They say nothing about which one is being spoken.
+BORROWED = set("ok okay yes yeah yep no thanks thank hello hi hey bye sorry please sure super fine shift leave pay salary money extra advance off day today tomorrow work working call late time manager owner limit sir madam boss one two three am pm rupees".split())
+ENGLISH = set("i you we he she it they is are was be do does did have has can can't could will won't would should not don't didn't i'm it's the a an my your his her their our me us them to for from in on at of and but or if what what's when where who who's why how much many come coming came get got give need want that this these there then because back tell ask know think just more than really about with list show put make change add up down any some all like speak talk every".split())
+HINDI = set("main mein mai nahi nahin hai hain hoon hun kal aaj kya kaise kab aap mujhe mera meri aaunga paunga raha rahi theek thik karo karna bolo".split())
+WANTS = {"en-IN": r"\b(in|speak|talk) english\b|english[- ]?(la|le|ல|லே|mein|me|में|நல்லா)|இங்கிலீஷ்\s?(ல|லே|லயே|ல்|இல்)|अंग्रेज़?ी में|இன் இங்கிலீஷ்", "ta-IN": r"\b(in|speak|talk) tamil\b|tamil[- ]?(la|le|ல|லே)|தமிழ்\s?(ல|லே|லயே|ல்|இல்)|தமிழில்|तमिल में",
+         "hi-IN": r"\b(in|speak|talk) hindi\b|hindi[- ]?(la|le|ல|mein|me|में)|ஹிந்தி\s?(ல|லே|யில்)|இந்தி\s?(ல|யில்)|हिंदी में|हिन्दी में", "kn-IN": r"\b(in|speak|talk) kannada\b|kannada[- ]?(la|dalli|ல)|கன்னட\S*\s?(ல|த்துல|த்தில்)|ಕನ್ನಡದಲ್ಲಿ"}
+SPEAK = re.compile(r"speak|talk|reply|say|பேசு|பேச|சொல்லு|ஸ்பீக்|டாக்|बोल|बात|ಮಾತ", re.I)
 
 
 def script(text):
@@ -121,22 +145,49 @@ def script(text):
     return n.most_common(1)[0][0] if n else None
 
 
+OTHER = re.compile(r"[^\W\d_A-Za-zÀ-ɏ]")
+
+
+def strange(text, lang):
+    """True if any letter belongs neither to this language nor to English."""
+    span = LANGS[lang][2]
+    return any(not (span and span[0] <= c <= span[1]) for c in OTHER.findall(text))
+
+
 def is_english(text):
+    """A sentence that can only be English. "Illa, thanks" and "ok bye" are not."""
+    if script(text):
+        return False
     w = re.findall(r"[a-z']+", (text or "").lower())
-    return bool(w) and sum(x in ENGLISH for x in w) / len(w) >= 0.4
+    core = sum(x in ENGLISH for x in w)
+    return core >= 2 and (core + sum(x in BORROWED for x in w)) / len(w) >= 0.6
 
 
-def choose(own, auto, expected):
-    """Two transcripts of the same words: one expecting this language, one listening for any. Pick the one that heard right."""
-    if not own or not auto:
-        t = own or auto or ""
-        return t, script(t) or ("en-IN" if is_english(t) else expected)
-    heard = script(auto)
-    if heard and heard != expected:
-        return auto, heard
-    if expected != "en-IN" and not heard and is_english(auto):
+def asked_for(text):
+    """The language someone asks to be spoken to in, if they do."""
+    return next((k for k, x in WANTS.items() if SPEAK.search(text or "") and re.search(x, text, re.I)), None)
+
+
+def choose(own, auto, home, now=None, sure=None):
+    """Two transcripts of the same words: one expecting the person's language, one listening for any.
+
+    The first is trusted. Languages change only on clear proof, because the second hears "illa, thanks" as English.
+    Returns the words and the language to answer in."""
+    own, auto, now = own or "", auto or "", now or home
+    want, heard, w = asked_for(auto) or asked_for(own), script(auto), re.findall(r"[a-z']+", auto.lower())
+    if want:
+        return own or auto, want
+    if heard == home:
+        return own or auto, home
+    if heard:
+        return (auto, heard) if len(auto.split()) >= 3 and (sure is None or sure >= 0.8) else (own or auto, now)
+    if is_english(auto):
         return auto, "en-IN"
-    return own, script(own) or ("en-IN" if expected == "en-IN" or is_english(own) else expected)
+    if home != "hi-IN" and len(w) >= 3 and sum(x in HINDI for x in w) / len(w) >= 0.4:
+        return auto, "hi-IN"
+    if home != "en-IN" and len(w) >= 2 and not all(x in BORROWED or x in ENGLISH for x in w):
+        return own or auto, home  # their own language, spelt in English letters
+    return ((own or auto) if now == home else (auto or own)), now
 
 
 # ---------- hearing ----------
@@ -144,7 +195,8 @@ def choose(own, auto, expected):
 class Ears:
     """Two live transcripts side by side. Tells its owner when someone starts talking, what it hears so far, and the finished sentence."""
 
-    def __init__(self, lang, on_start, on_partial, on_final):
+    def __init__(self, lang, now, names, on_start, on_partial, on_final):
+        self.now, self.terms, self.sure = now, (list(names)[:32] + TERMS)[:50], None
         self.lang, self.on_start, self.on_partial, self.on_final = lang, on_start, on_partial, on_final
         self.lock, self.socks, self.got, self.timer, self.closed, self.retries = threading.Lock(), {}, {}, None, False, 0
         for k in ("own", "auto"):
@@ -152,7 +204,7 @@ class Ears:
 
     def _open(self, k):
         q = urlencode({"language_code": self.lang if k == "own" else "auto", "model": "saaras:v4", "stream_type": "fast", "mode": "transcribe", "sample_rate": 16000,
-                       "silence_duration_ms": 420, "min_speech_duration_ms": 160, "threshold": 0.4, "keyterms": json.dumps(TERMS)})
+                       "silence_duration_ms": 420, "min_speech_duration_ms": 160, "threshold": 0.4, "keyterms": json.dumps(self.terms)})
         try:
             s = connect("wss://api.sarvam.ai/speech-to-text-realtime/ws?" + q, additional_headers=_head(), open_timeout=6)
         except Exception as e:
@@ -171,6 +223,8 @@ class Ears:
                 elif e == "transcript.partial" and d.get("text"):
                     self.on_partial(d["text"], k)
                 elif e == "transcript.final":
+                    if k == "auto":
+                        self.sure = d.get("language_confidence")
                     self._final(k, (d.get("text") or "").strip())
                 elif e == "error":
                     print("ears", d.get("code"), str(d.get("message"))[:120], flush=True)
@@ -207,7 +261,7 @@ class Ears:
             got, self.got = self.got, {}
         if not any(got.values()):
             return
-        text, lang = choose(got.get("own"), got.get("auto"), self.lang)
+        text, lang = choose(got.get("own"), got.get("auto"), self.lang, self.now(), self.sure)
         self.on_final(text, lang)
 
     def feed(self, pcm):
@@ -227,6 +281,38 @@ class Ears:
 # ---------- speaking ----------
 
 RUPEES = {"hi-IN": "रुपये", "ta-IN": "ரூபாய்", "kn-IN": "ರೂಪಾಯಿ"}
+
+
+def _part(h):
+    return "காலை" if 4 <= h < 12 else "மதியம்" if 12 <= h < 16 else "சாயங்காலம்" if 16 <= h < 19 else "ராத்திரி"
+
+
+def _clock(m):
+    h = int(m[1]) % 12 + (12 if m[3].lower().startswith("p") else 0)
+    return f"{_part(h)} {m[1]}{m[2] or ''} மணி"
+
+
+STATION = re.compile("|".join([k for k in STATIONS] + ["பரோட்டா", "பிரியாணி", "தோசை", "மீல்ஸ்", "கவுண்டர்", "சர்வீஸ்", "கிளீனிங்", "shift-க்கு", "ஷிஃப்ட்"]), re.I)
+
+
+def local(text, lang):
+    """Clock times the way people say them. "2 pm to 10 pm" is how a screen talks, not a person."""
+    if lang == "ta-IN":
+        text = re.sub(r"\s?(அவர்களே|அவர்களுக்கு வணக்கம்)", "", text)
+        text = re.sub(r"\s?எப்படி(ங்க| இருக்கீங்க)\s?[?!.]", "", text).replace("hisaab", "கணக்கு").replace("Hisaab", "கணக்கு")
+        # "Nobody came" is what it says when it means nobody is missing. About one station it can be true; about everyone it never is.
+        if not STATION.search(text):
+            text = re.sub(r"யாரும(?:ே|்)?\s?வரல(ை)?(ங்க)?(?![\u0b80-\u0bff])", "எல்லாரும் வராங்க", text)
+            text = re.sub(r"(எல்லாரும் வராங்க)([,. ]+(மத்தபடி )?எல்லாரும் வராங்க)+", r"\1", text)
+    if lang != "ta-IN" or not re.search(r"\d\s?[ap]\.?m", text, re.I):
+        return text
+    t = r"(\d{1,2})(:\d\d)?\s?([ap]\.m\.|[ap]m\b)"
+    text = re.sub(t + r"\s*(?:to|-|–|முதல்)\s*" + r"(?=\d{1,2}(?::\d\d)?\s?[ap]\.?m)", lambda m: _clock(m) + "யில இருந்து ", text, flags=re.I)
+    text = re.sub(r"(இருந்து )" + t + r"(?!\s*(?:வரை|மணி))", lambda m: m[1] + _clock([None, m[2], m[3], m[4]]) + " வரைக்கும்", text, flags=re.I)
+    text = re.sub(t, _clock, text, flags=re.I)
+    text = re.sub(r"(காலையில|காலை|மதியம்|சாயங்காலம்|ராத்திரி|மணி) (காலை|மதியம்|சாயங்காலம்|ராத்திரி|மணி)(?=\s|$)", r"\2", text)
+    text = re.sub(r"\b(morning|afternoon|evening|night)[- ]?(?=காலை|மதியம்|சாயங்காலம்|ராத்திரி)", "", text, flags=re.I)
+    return re.sub(r"மணி\s?-\s?(?=[\u0b80-\u0bff])", "மணி", text)
 
 
 def tidy(text, lang="en-IN"):
@@ -294,7 +380,7 @@ class Mouth:
             self.on_idle(m["turns"][-1])
 
     def say(self, turn, text, lang):
-        lang = script(text) or ("en-IN" if is_english(text) or lang not in LANGS else lang)
+        lang = script(text) or (lang if lang in LANGS else "en-IN")  # one voice for the whole call, also for a short "okay"
         text = tidy(text, lang)
         if not re.search(r"\w", text):
             return False

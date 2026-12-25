@@ -19,7 +19,8 @@ The server is in `bot/`, the app is in `web/`. Neither changes nor depends on th
 | Everyone's shifts and staff pay | No | Own outlet | All outlets |
 | Change the roster, call for cover, approve pay | No | Own outlet | All outlets |
 | Add people | No | Staff at own outlet | Anyone |
-| Change limits | No | No | Yes |
+| Change limits and station hours | No | Asks the owner | Yes |
+| Change one person's shift time | No | Own outlet | All outlets |
 
 `access.py` holds this one table. Every tap and every spoken request goes through it on the server. The agent is only given the facts and tools its caller's role allows, so it can't reveal what it never received. Calls that staff start themselves are private to them.
 
@@ -37,6 +38,19 @@ The server is in `bot/`, the app is in `web/`. Neither changes nor depends on th
 - **It can be interrupted.** The voice stops, and only what the person actually heard is remembered.
 - **Talking changes nothing by itself.** A deal is held until the next reply is a clear yes. Code decides that, checks the limits again, then saves it.
 - **It can't claim what didn't happen.** Sentences such as "it's confirmed" or "I asked the manager" are checked before they're spoken.
+
+## Language
+- The transcript in the person's own language is trusted. The call changes language only for a clear sentence in another one, or when they ask. "Thanks", "okay" and "bye" never change it.
+- A reply in the wrong language or script is held before it's spoken, written again, and translated if it's still wrong.
+- Words that make no sense on the call are ignored, not passed to the manager.
+
+## Changing things by voice
+Every limit on the Limits page can be changed by voice, with the same checks as the page.
+1. The agent says what the change would mean, such as how many shifts move.
+2. The owner's yes saves it. A manager's yes sends it to the owner, who agrees on Home or by voice.
+3. A change that would cut someone's rest below the limit is refused.
+
+Adding a person fills a form as they speak: name, role, station, outlet, language, monthly pay. Only details they actually said go in. Everything is read back, and "no, 21,000" corrects it before anything is saved. The agent says so if the pay is far from what others at that station get.
 
 ## Code
 | File | Job |
@@ -67,7 +81,8 @@ python -m unittest tests.test_bots
 In production run one gunicorn worker with threads, because live calls are held in memory: `gunicorn -w 1 --threads 64 bot.wsgi:app`. Set `BOT_DB` to the database file and `BOT_URL` to the public address.
 
 ## Limits today
-- Calls ring inside the web app, so it has to be open. Ringing a phone number needs a telephony provider.
+- Calls ring through the web app and its notifications. Ringing a phone number needs a telephony provider.
+- Names can be misheard. They're read back and shown on screen before saving.
 - The sample restaurant's past month is made-up data.
 - No restaurant has used it yet, and it hasn't been tested with kitchen noise.
 

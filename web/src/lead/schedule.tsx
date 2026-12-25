@@ -1,10 +1,10 @@
 import { CaretLeftIcon, CaretRightIcon, PlusIcon } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
-import { addDays, cn, dayText, hours, rupees } from '@/lib/format'
+import { addDays, cn, dayText, fromClock, hours, rupees, toClock } from '@/lib/format'
 import { useAction } from '@/lib/live'
 import { useLead } from '@/lib/session'
 import type { Asked, Shift } from '@/lib/types'
-import { Button, Confirm, Empty, Field, IconButton, inputClass, Panel, PageTitle, Problem, Row, Select, Sheet, Tag, tint } from '@/ui/base'
+import { Button, Confirm, Empty, Field, IconButton, inputClass, notify, Panel, PageTitle, Problem, Row, Select, Sheet, Tag, tint } from '@/ui/base'
 import { Assign } from './cover'
 
 const WORD: Partial<Record<Shift['state'], string>> = { planned: 'Not confirmed', confirmed: 'Confirmed', in: 'Checked in', done: 'Worked', absent: 'Didn’t come', open: 'Empty', short: 'Left empty' }
@@ -64,6 +64,7 @@ function ShiftSheet({ x, onClose }: { x: Shift | null; onClose: () => void }) {
     <Sheet open={!!x} onClose={onClose} title={p?.name ?? 'Nobody yet'} note={`${y.name}, ${dayText(y.day, { weekday: 'long', day: 'numeric', month: 'short' })}, ${hours(y)}`}
       footer={!p && ahead ? <><Problem>{a.error}</Problem><Button look="primary" busy={a.busy === 'cover'} disabled={calling || who?.yes.length === 0} onClick={() => void act('cover', 'cover', { id: y.id })}>{calling ? 'Calling now' : 'Call for cover'}</Button><Button onClick={() => setPick(true)}>Pick someone</Button></> : can ? <><Problem>{a.error}</Problem><Button onClick={() => setAsk('absent')}>{y.state === 'in' ? 'Didn’t turn up' : 'Can’t come'}</Button>{y.state !== 'in' && <Button look="danger" onClick={() => setAsk('remove')}>Remove shift</Button>}</> : undefined}>
       <div className="grid gap-5"><div className="flex flex-wrap gap-2"><Tag tone={!p ? 'bad' : y.state === 'planned' || y.state === 'absent' ? 'quiet' : 'good'}>{word(y, d.today)}</Tag>{y.was && <Tag>In place of {y.was}</Tag>}</div>
+        {can && y.state !== 'in' && <Times key={y.id + y.start + y.end} x={y} />}
         {who && <Panel>{who.yes.map((q, i) => <Row key={q.id} lead={<span className="w-4 text-ink-2">{i + 1}</span>} title={q.name} sub={q.extra ? `${q.extra} extra lately` : 'No extra shifts lately'}><span className="text-sm">from {rupees(q.cost!)}</span></Row>)}
           {who.no.map(q => <Row key={q.id} className="text-ink-2" lead={<span className="w-4" />} title={q.name} sub={q.why} />)}{!who.yes.length && !who.no.length && <Empty title="Nobody else knows this station" />}</Panel>}</div>
     </Sheet>
@@ -71,6 +72,14 @@ function ShiftSheet({ x, onClose }: { x: Shift | null; onClose: () => void }) {
     <Confirm open={ask === 'remove'} onClose={() => setAsk(null)} title="Remove this shift?" note={`${p?.name} won’t be on the schedule for it.`} yes="Remove" busy={!!a.busy} error={a.error} onYes={() => void act('remove', 'shift', { id: y.id, remove: true })} />
     <Assign open={pick} onClose={() => { setPick(false); onClose() }} shift={y} />
   </>
+}
+
+/** One shift on one day. The station's usual hours are in Limits. */
+function Times({ x }: { x: Shift }) {
+  const { s } = useLead(), a = useAction(), [from, setFrom] = useState(toClock(x.start)), [to, setTo] = useState(toClock(x.end)), same = from === toClock(x.start) && to === toClock(x.end)
+  return <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void a.run('time', () => s.act('shift', { id: x.id, person: x.person, day: x.day, station: x.station, start: fromClock(from), end: fromClock(to, true) })).then(ok => { if (ok) notify('Time changed. They’ll be asked to confirm.') }) }}>
+    <div className="grid grid-cols-2 gap-3"><Field label="Starts"><input type="time" required className={inputClass} value={from} onChange={e => setFrom(e.target.value)} /></Field><Field label="Ends"><input type="time" required className={inputClass} value={to} onChange={e => setTo(e.target.value)} /></Field></div>
+    {!same && <Button type="submit" busy={!!a.busy}>Save new time</Button>}<Problem>{a.error}</Problem></form>
 }
 
 function AddShift({ at, onClose }: { at: { person?: string; day?: string } | null; onClose: () => void }) {
@@ -81,5 +90,5 @@ function AddShift({ at, onClose }: { at: { person?: string; day?: string } | nul
   return <Sheet open={!!at} onClose={onClose} title="Add a shift" footer={<><Problem>{a.error}</Problem><Button look="primary" busy={!!a.busy} disabled={!station} onClick={async () => { if (await a.run('add', () => s.act('shift', { person: who, day, station }))) onClose() }}>Add shift</Button></>}>
     <div className="grid gap-4"><Field label="Who"><Select value={who} onChange={e => setWho(e.target.value)}>{staff.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></Field>
       <Field label="Day"><input type="date" className={inputClass} min={d.today} value={day} onChange={e => setDay(e.target.value)} /></Field>
-      <Field label="Station"><Select value={station ?? ''} onChange={e => setSt(e.target.value)}>{known.map(k => <option key={k} value={k}>{d.stations[k].name}, {d.stations[k].time}</option>)}</Select></Field></div></Sheet>
+      <Field label="Station"><Select value={station ?? ''} onChange={e => setSt(e.target.value)}>{known.map(k => <option key={k} value={k}>{d.stations[k].name}, {p?.outlet && d.hours[p.outlet]?.[k]?.time}</option>)}</Select></Field></div></Sheet>
 }

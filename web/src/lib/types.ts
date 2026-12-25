@@ -10,21 +10,23 @@ export interface Asked { id: string; name: string; state: 'waiting' | 'ringing' 
 export interface Cover { id: string; state: 'calling' | 'manager' | 'covered'; cap: number; at: number; done_at: number | null; by?: string; deal: Deal | null; shift: Shift; people: Asked[]; asleep: boolean; call: Call | null }
 export interface Entry { id: string; kind: 'extra' | 'day_off' | 'advance'; amount: number; day: string; note: string; state: 'agreed' | 'pending' | 'refused'; call: string | null }
 export interface Hisaab { month: string; monthly: number; worked: number; absent: number; unpaid: number; base: number; extra: number; advance: number; total: number; entries: Entry[] }
-export interface Person { id: string; name: string; role: Role; role_name: string; outlet: string | null; outlet_name: string; lang: string; skills: string[]; can: boolean }
+export interface Person { id: string; name: string; role: Role; role_name: string; title: string; outlet: string | null; outlet_name: string; lang: string; skills: string[]; can: boolean }
 export interface Pay extends Hisaab { id: string; name: string; outlet_name: string; role: Role }
 export interface Stats { outlet: string; covered: number; empty: number; extra: number; days: number; calls: number; minutes: number | null }
 export interface Limits { max_extra: number; min_rest: number; no_off: number[]; max_covers: number; paid_leaves: number; check_at: number; auto: boolean; quiet: boolean }
+export interface Hours { start: number; end: number; need: number; time: string }
 export interface Day { total: number; covered: number; confirmed: number }
 
 interface Base { rev: number; now: number; today: string; tomorrow: string; restaurant: string; me: { id: string; name: string; role: Role; role_name: string; lang: Lang; outlet: string | null }; can: string[]; langs: Record<Lang, string>; ring: Call | null }
 export interface CrewState extends Base { shifts: Shift[]; missed: { id: string; shift: Shift }[]; hisaab: Hisaab; notes: { id: string; text: string; at: number; reply: string | null; replied_by: string | null }[] }
 export interface LeadState extends Base {
-  outlet: string; outlets: { id: string; name: string }[]; week: string[]; stations: Record<string, { name: string; time: string }>; shifts: Shift[]; days: Record<string, Day>; people: Person[]; covers: Cover[]
+  outlet: string; outlets: { id: string; name: string }[]; week: string[]; stations: Record<string, { name: string; title: string }>; hours: Record<string, Record<string, Hours>>; shifts: Shift[]; days: Record<string, Day>; people: Person[]; covers: Cover[]
+  asks: { id: string; person: string; text: string; means: string; at: number }[]; owner: string | null
   unreached: (Shift & { name_of: string })[]
   advances: { id: string; person: string; amount: number; at: number }[]; notes: { id: string; person: string; text: string; at: number }[]; calls: Call[]; pay: Pay[]
   month: { id: string; name: string; approved: Record<string, { by: string; at: number; total: number }> }; stats: Stats[]; limits: Limits; matrix: { id: string; what: string; roles: Role[] }[]; roles: Record<Role, string>; may_add: Role[]
   log: { id: number; at: number; who: string; what: string; ok: boolean }[]
 }
 export type State = CrewState | LeadState
-export interface DemoPerson { key: string; name: string; role: Role; role_name: string; outlet: string; lang: string; token: string }
+export interface DemoPerson { key: string; name: string; role: Role; role_name: string; title: string; outlet: string; lang: string; token: string }
 export interface Demo { people: DemoPerson[] }

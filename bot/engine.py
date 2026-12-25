@@ -4,7 +4,7 @@ import json
 import time
 
 from . import access, push
-from .config import NEED, OUTLETS, PEOPLE, QUIET, RING, RULES, STATIONS
+from .config import LANGS, NEED, OUTLETS, PEOPLE, QUIET, RING, RULES, STATIONS
 from .store import bump, db, js, new_id
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -97,6 +97,18 @@ def rules(ws):
     return {**RULES, **js(db().one("select rules from ws where id=?", ws)["rules"], {})}
 
 
+def hours(ws, outlet, station):
+    """When a station starts and ends at an outlet, and the fewest people it needs, as the owner last set it."""
+    _, a, b, _ = STATIONS[station]
+    return {"start": a, "end": b, "need": NEED[outlet].get(station, 0), **rules(ws).get("stations", {}).get(outlet, {}).get(station, {})}
+
+
+def title(p):
+    """What someone is called at work: their main station decides."""
+    known = js(p["skills"], [])
+    return STATIONS[known[0]][3] if p["role"] == "staff" and known else access.ROLES[p["role"]]
+
+
 def log(ws, outlet, p, what, ok=True):
     db().put("log", ws=ws, outlet=outlet, person=p["name"] if p else "ShiftVoice", what=what, allowed=int(ok), at=time.time())
 
@@ -117,9 +129,9 @@ def create_demo():
                     state = "in" if STATIONS[s[2]][1] <= now().hour * 60 else "confirmed"
                     state = "done" if STATIONS[s[2]][2] <= now().hour * 60 else state
                 _add(ws, s[1], iso(off), s[2], f"{ws}.{s[0]}", state)
-        for who, by, off, kind, rs in (("ramesh", "imran", -9, "extra", 1400), ("farhan", "lakshmi", -7, "day_off", 0), ("prakash", "yusuf", -5, "extra", 1350), ("geeta", "imran", -4, "extra", 1400)):
+        for who, by, off, kind, rs in (("ramesh", "senthil", -9, "extra", 1400), ("farook", "lakshmi", -7, "day_off", 0), ("palani", "prakash", -5, "extra", 1480), ("kavitha", "senthil", -4, "extra", 1400)):
             _past(ws, who, by, off, kind, rs)
-        s = db().one("select * from shifts where ws=? and person=? and day<? order by day desc", ws, f"{ws}.kiran", iso(-2))
+        s = db().one("select * from shifts where ws=? and person=? and day<? order by day desc", ws, f"{ws}.gokul", iso(-2))
         if s:
             db().run("update shifts set state='absent' where id=?", s["id"])
             db().put("shifts", id=new_id(), ws=ws, outlet=s["outlet"], day=s["day"], start=s["start"], end=s["end"], station=s["station"], person=None, state="short", was=s["person"])
@@ -148,8 +160,8 @@ def _plan(off):
 
 
 def _add(ws, outlet, day, station, who, state="planned", was=None, start=None, end=None):
-    i, (_, a, b) = new_id(), STATIONS[station]
-    db().put("shifts", id=i, ws=ws, outlet=outlet, day=day, start=a if start is None else start, end=b if end is None else end, station=station, person=who, state=state, was=was)
+    i, h = new_id(), hours(ws, outlet, station)
+    db().put("shifts", id=i, ws=ws, outlet=outlet, day=day, start=h["start"] if start is None else start, end=h["end"] if end is None else end, station=station, person=who, state=state, was=was)
     return i
 
 
@@ -223,7 +235,7 @@ def free_days(ws, p, s):
         if date(x["day"]).weekday() in r["no_off"]:
             continue
         on = sum(y["station"] == x["station"] and y["day"] == x["day"] and y["person"] is not None and y["state"] in WORKING for y in rows)
-        if on - 1 >= NEED[p["outlet"]].get(x["station"], 0):
+        if on - 1 >= hours(ws, p["outlet"], x["station"])["need"]:
             out.append(x)
     return out
 
@@ -574,6 +586,13 @@ def pick(actor, sid, pid, rupees=None, agreed=False):
     return db().one("select * from covers where id=?", i)
 
 
+def good_hours(start, end):
+    if not 5 * 60 <= start < 24 * 60 or not start < end <= 24 * 60:
+        raise Refuse("A shift has to start after 5 in the morning and end by midnight, on the same day.")
+    if not 120 <= end - start <= 12 * 60:
+        raise Refuse(f"That's {(end - start) / 60:g} hours. A shift can be 2 to 12 hours long.")
+
+
 def set_shift(actor, d):
     """Add a shift, or change or remove one."""
     with db().tx():
@@ -603,7 +622,9 @@ def set_shift(actor, d):
             raise Refuse(f"{p['name']} is already working {day_name(day)}.")
         if d.get("id") and s["state"] not in ("planned", "confirmed"):
             raise Refuse("That shift can't be changed any more.")
-        new = {"id": d.get("id"), "day": day, "start": STATIONS[st][1], "end": STATIONS[st][2]}
+        usual = s if d.get("id") and s["station"] == st else hours(p["ws"], p["outlet"], st)
+        new = {"id": d.get("id"), "day": day, "start": usual["start"] if d.get("start") is None else int(d["start"]), "end": usual["end"] if d.get("end") is None else int(d["end"])}
+        good_hours(new["start"], new["end"])
         if ends(new) < now():
             raise Refuse("That shift is already over for today.")
         h = rest(p, new)
@@ -612,9 +633,9 @@ def set_shift(actor, d):
         if d.get("id"):
             hush(d["id"])
             # A yes to the old shift isn't a yes to the new one.
-            db().run("update shifts set station=?, start=?, end=?, day=?, state='planned', note='changed' where id=?", st, STATIONS[st][1], STATIONS[st][2], day, d["id"])
+            db().run("update shifts set station=?, start=?, end=?, day=?, state='planned', note='changed' where id=?", st, new["start"], new["end"], day, d["id"])
         else:
-            d["id"] = _add(p["ws"], p["outlet"], day, st, p["id"])
+            d["id"] = _add(p["ws"], p["outlet"], day, st, p["id"], start=new["start"], end=new["end"])
             db().run("update shifts set note='new' where id=?", d["id"])
         x = shift(p["ws"], d["id"])
         push.staff(p["id"], x["note"], x)
@@ -861,28 +882,187 @@ def reply(actor, nid, text):
 LIMITS = {"max_extra": (0, 5000), "min_rest": (8, 16), "max_covers": (1, 10), "paid_leaves": (0, 6), "check_at": (12, 22)}
 
 
-def change_rule(actor, key, value):
-    access.need(actor, "rules.change")
+def limit_text(key, value):
+    """One limit in words, the same wherever it's shown or read out."""
+    if key == "stations":
+        return f"{STATIONS[value['station']][0]} at {OUTLETS[value['outlet']]}: {hour(value['start'])} to {hour(value['end'])}, at least {value['need']} {'person' if value['need'] == 1 else 'people'} a day"
+    if key == "no_off":
+        return "no day off in exchange on " + (", ".join(DAYS[i] for i in value) or "no particular day, so any day is fine")
+    return {"max_extra": lambda v: f"at most ₹{v:,} extra pay for one shift", "min_rest": lambda v: f"at least {v} hours of rest between two shifts", "max_covers": lambda v: f"at most {v} extra shifts a person in 30 days",
+            "paid_leaves": lambda v: f"{v} missed shifts a month still paid", "check_at": lambda v: f"check the next day's team every evening at {hour(v * 60)}",
+            "auto": lambda v: "start calling as soon as someone can't come" if v else "wait for the manager before calling anyone",
+            "quiet": lambda v: "no calls from 10 pm to 7 am, unless the shift starts early" if v else "calls can go out at night too"}[key](value)
+
+
+def clean_limit(ws, key, value):
+    """The value in the shape it's stored, or a clear reason why it can't be used."""
     if key in LIMITS:
         try:
             value = int(value)
         except (TypeError, ValueError):
             raise Refuse("That needs a number.")
-        if not LIMITS[key][0] <= value <= LIMITS[key][1]:
-            raise Refuse(f"That has to be between {LIMITS[key][0]} and {LIMITS[key][1]}.")
-    elif key == "no_off":
-        value = sorted({int(x) for x in value if str(x).isdigit() and int(x) < 7}) if isinstance(value, list) else None
-        if value is None:
+        lo, hi = LIMITS[key]
+        if not lo <= value <= hi:
+            f = (lambda x: f"₹{x:,}") if key == "max_extra" else (lambda x: hour(x * 60)) if key == "check_at" else str
+            raise Refuse(f"That has to be between {f(lo)} and {f(hi)}.")
+        return value
+    if key == "no_off":
+        if not isinstance(value, list):
             raise Refuse("Pick the days.")
-    elif key in ("auto", "quiet"):
-        value = bool(value)
-    else:
-        raise Refuse("I don't know that limit.")
+        value = sorted({int(x) for x in value if str(x).isdigit() and int(x) < 7})
+        if len(value) == 7:
+            raise Refuse("At least one day has to stay open, or nobody can ever be offered a day off.")
+        return value
+    if key in ("auto", "quiet"):
+        return bool(value)
+    if key == "stations" and isinstance(value, dict):
+        o, st = value.get("outlet"), value.get("station")
+        if o not in OUTLETS or st not in NEED[o]:
+            raise Refuse(f"{OUTLETS.get(o, 'That outlet')} doesn't run that station.")
+        h = hours(ws, o, st)
+        try:
+            new = {k: h[k] if value.get(k) is None else int(value[k]) for k in ("start", "end", "need")}
+        except (TypeError, ValueError):
+            raise Refuse("That needs a time or a number.")
+        good_hours(new["start"], new["end"])
+        if not 0 <= new["need"] <= 6:
+            raise Refuse("A station can need 0 to 6 people.")
+        return {"outlet": o, "station": st, **new}
+    raise Refuse("I don't know that limit.")
+
+
+def effect(ws, key, value):
+    """What a new limit would mean for the people and shifts there are now, so it's changed knowingly."""
+    team = db().rows("select * from people where ws=? and role='staff' and active=1", ws)
+    if key == "max_extra":
+        out = [p["name"] for p in team if 2 * day_pay(p) > value]
+        return "Everyone on the team can still be offered extra pay." if not out else f"Extra pay starts at double a normal day, so {len(out)} of {len(team)} staff could then be offered only a day off, not money."
+    if key == "min_rest":
+        n = sum(h is not None and h < value for p in team for s in shifts(ws, iso(1), iso(7), who=p["id"]) if s["state"] in ("planned", "confirmed") for h in [rest(p, s)])
+        return f"{n} shifts in the next week already have less rest than that. They stay, but new ones won't be allowed." if n else "Every shift in the next week already has that much rest."
+    if key == "max_covers":
+        full = [p["name"] for p in team if extra_lately(p) >= value]
+        return f"{', '.join(full)} {'has' if len(full) == 1 else 'have'} already reached that, so they won't be called." if full else "Nobody has reached that yet."
+    if key == "paid_leaves":
+        n = sum(sum(s["state"] == "absent" for s in shifts(ws, iso()[:8] + "01", iso(), who=p["id"])) > value for p in team)
+        return f"This month {n} {'person has' if n == 1 else 'people have'} missed more than that, so their pay is cut for the rest." if n else "Nobody's pay is cut this month with that."
+    if key == "stations":
+        n = len(_moved(ws, value))
+        return f"{n} coming shifts move to the new time, and those people are asked to confirm again." if n else ""
+    return ""
+
+
+def _moved(ws, v):
+    """Coming shifts still at the station's old hours. A shift someone timed by hand is left alone."""
+    h = hours(ws, v["outlet"], v["station"])
+    if (h["start"], h["end"]) == (v["start"], v["end"]):
+        return []
+    return [s for s in shifts(ws, iso(1), iso(60), v["outlet"]) if s["station"] == v["station"] and s["state"] in ("planned", "confirmed", "open") and (s["start"], s["end"]) == (h["start"], h["end"])]
+
+
+def change_rule(actor, key, value):
+    """Returns what the change means, in a sentence."""
+    access.need(actor, "rules.change")
+    ws = actor["ws"]
     with db().tx():
-        r = js(db().one("select rules from ws where id=?", actor["ws"])["rules"], {})
-        db().run("update ws set rules=? where id=?", json.dumps({**r, key: value}), actor["ws"])
-        log(actor["ws"], None, actor, f"Changed a limit: {key.replace('_', ' ')}")
+        value = clean_limit(ws, key, value)
+        means, r = effect(ws, key, value), js(db().one("select rules from ws where id=?", ws)["rules"], {})
+        if key == "stations":
+            move, short = _moved(ws, value), rules(ws)["min_rest"]
+            was = {s["id"]: rest(person(ws, s["person"]), s) for s in move if s["person"]}
+            at = r.setdefault("stations", {}).setdefault(value["outlet"], {})
+            at[value["station"]] = {k: value[k] for k in ("start", "end", "need")}
+            db().run("update ws set rules=? where id=?", json.dumps(r), ws)
+            told = set()
+            for s in move:
+                db().run("update shifts set start=?, end=?, state=?, note=? where id=?", value["start"], value["end"], "planned" if s["person"] else s["state"], "changed" if s["person"] else s["note"], s["id"])
+            for s in (shift(ws, s["id"]) for s in move if s["person"]):
+                p = person(ws, s["person"])
+                h = rest(p, s)
+                if h is not None and h < short and (was[s["id"]] is None or was[s["id"]] >= short):
+                    raise Refuse(f"{p['name']} would get only {h} hours of rest around {day_name(s['day'])}, and the limit is {short}. Pick another time, or lower the rest limit first.")
+                hush(s["id"])
+                if p["id"] not in told:
+                    told.add(p["id"])
+                    push.staff(p["id"], "changed", s)
+                if s["day"] <= iso(1):
+                    queue_check(s)
+        else:
+            db().run("update ws set rules=? where id=?", json.dumps({**r, key: value}), ws)
+        log(ws, None, actor, f"New limit: {limit_text(key, value)}")
+        bump(ws)
+    return means
+
+
+def ask_limit(actor, key, value):
+    """A manager wants a limit changed. It's checked now, and the owner decides."""
+    access.need(actor, "roster.edit")
+    ws = actor["ws"]
+    if key == "stations" and isinstance(value, dict) and not access.can(actor, "roster.edit", value.get("outlet")):
+        raise access.Denied("roster.edit", "That belongs to the other outlet.")
+    value = clean_limit(ws, key, value)
+    with db().tx():
+        db().run("update asks set state='replaced' where ws=? and person=? and key=? and state='pending'", ws, actor["id"], key)
+        db().put("asks", id=new_id(), ws=ws, outlet=actor["outlet"], person=actor["id"], key=key, value=json.dumps(value), state="pending", at=time.time())
+        log(ws, actor["outlet"], actor, f"Asked the owner for: {limit_text(key, value)}")
+        push.leads(ws, actor["outlet"], f"{actor['name']} asks for a new limit", limit_text(key, value), ("owner",))
+        bump(ws)
+    return effect(ws, key, value)
+
+
+def settle_ask(actor, aid, yes):
+    access.need(actor, "rules.change")
+    with db().tx():
+        x = db().one("select * from asks where id=? and ws=? and state='pending'", aid, actor["ws"])
+        if not x:
+            raise Refuse("That's already settled.")
+        key, value = x["key"], js(x["value"])
+        if yes:
+            change_rule(actor, key, value)
+        db().run("update asks set state=?, by=? where id=?", "agreed" if yes else "refused", actor["name"], aid)
+        push.staff(x["person"], "reply", body=f"{'Yes' if yes else 'No'}: {limit_text(key, value)}")
+        log(x["ws"], x["outlet"], actor, f"{'Agreed to' if yes else 'Refused'} {person(x['ws'], x['person'])['name']}'s request: {limit_text(key, value)}")
+        bump(x["ws"])
+
+
+# ---------- the team ----------
+
+PAY = (3000, 200000)  # rupees a month that can be right for one person
+
+
+def add_person(actor, name, role, outlet=None, lang=None, pay=0, skills=(), own=None):
+    """One way in, for the form and for the voice. Returns the new person's row."""
+    access.need(actor, "team.manage")
+    name = " ".join(str(name or "").split())[:40]
+    outlet = None if role == "owner" else (actor["outlet"] or outlet)
+    if not any(c.isalpha() for c in name) or role not in access.ROLES or (role != "owner" and outlet not in OUTLETS):
+        raise Refuse("Give a name, a role and an outlet.")
+    if not access.can_manage(actor, role, outlet):
+        raise access.Denied("team.manage", "Only the owner can add a manager or an owner.")
+    skills = [k for k in dict.fromkeys(skills or ()) if k in NEED[outlet]] if role == "staff" else []
+    if role == "staff" and not skills:
+        raise Refuse(f"Pick at least one station that {OUTLETS[outlet]} runs.")
+    pay = int(pay or 0)
+    if role != "owner" and not PAY[0] <= pay <= PAY[1]:
+        raise Refuse(f"The monthly pay has to be between ₹{PAY[0]:,} and ₹{PAY[1]:,}.")
+    with db().tx():
+        ppl = db().rows("select name from people where ws=? and active=1", actor["ws"])
+        if name.lower() in {x["name"].lower() for x in ppl}:
+            raise Refuse(f"There's already a {name} here. Add an initial, like {name} K, so calls reach the right person.")
+        if len(ppl) >= 40:
+            raise Refuse("This demo is limited to 40 people.")
+        pid = new_id()
+        db().put("people", id=pid, ws=actor["ws"], name=name, role=role, outlet=outlet, lang=lang if lang in LANGS else "ta-IN", pay=pay, skills=json.dumps(skills), invited_by=actor["id"], own=own)
+        p = db().one("select * from people where id=?", pid)
+        log(actor["ws"], outlet, actor, f"Added {name}, {title(p).lower()}")
         bump(actor["ws"])
+    return p
+
+
+def usual_pay(actor, outlet, station):
+    """What others at the same station earn, lowest and highest. Only for someone who may see it."""
+    got = [x["pay"] for x in db().rows("select * from people where ws=? and outlet=? and role='staff' and active=1", actor["ws"], outlet) if js(x["skills"], [None])[0] == station and access.sees_pay(actor, x)]
+    return (min(got), max(got)) if got else None
 
 
 # ---------- the clock ----------

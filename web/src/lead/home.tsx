@@ -23,7 +23,7 @@ function Squares() {
 export function HomePage() {
   const { s, d } = useLead(), a = useAction(), [call, setCall] = useState<string | null>(null)
   const t = d.days[d.tomorrow], gap = t.total - t.covered, open = d.covers.filter(c => c.state !== 'covered'), done = d.covers.filter(c => c.state === 'covered').slice(0, 5)
-  const unsure = t.covered - t.confirmed, many = d.stats.length > 1
+  const asks = d.me.role === 'owner' ? d.asks : [], unsure = t.covered - t.confirmed, many = d.stats.length > 1
   const sum = d.stats.reduce((x, y) => ({ covered: x.covered + y.covered, empty: x.empty + y.empty, extra: x.extra + y.extra, days: x.days + y.days }), { covered: 0, empty: 0, extra: 0, days: 0 })
   const check = () => a.run('check', async () => { const r = await s.act('check_team'); notify(r.n ? `Calling ${plural(r.n, 'person', 'people')}` : 'Everyone has confirmed') })
   return (
@@ -39,8 +39,8 @@ export function HomePage() {
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 xl:grid-cols-[minmax(0,1fr)_20rem] xl:gap-12">
         <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-10">
           {open.length > 0 && <Section title="Finding cover">{open.map(c => <CoverCard key={c.id} c={c} />)}</Section>}
-          {(d.unreached.length > 0 || d.advances.length > 0 || d.notes.length > 0) && <Section title="Waiting for you"><Panel>
-            {d.unreached.map(x => <Unreached key={x.id} x={x} />)}{d.advances.map(x => <Advance key={x.id} x={x} />)}{d.notes.map(x => <Question key={x.id} x={x} />)}</Panel></Section>}
+          {(d.unreached.length > 0 || asks.length > 0 || d.advances.length > 0 || d.notes.length > 0) && <Section title="Waiting for you"><Panel>
+            {asks.map(x => <LimitAsk key={x.id} x={x} />)}{d.unreached.map(x => <Unreached key={x.id} x={x} />)}{d.advances.map(x => <Advance key={x.id} x={x} />)}{d.notes.map(x => <Question key={x.id} x={x} />)}</Panel></Section>}
           <Section title="Recently covered" aside={<Button size="sm" look="plain" className="-mr-4" nativeButton={false} render={<Link href="/calls" />}>All calls<ArrowRightIcon weight="bold" className="size-4" /></Button>}>
             <Panel>{done.length ? done.map(c => { const k = d.calls.find(x => x.cover === c.id && x.outcome === 'yes'); return <CoveredRow key={c.id} c={c} onOpen={k && (() => setCall(k.id))} /> }) : <Empty title="No cover needed yet" />}</Panel></Section>
         </div>
@@ -60,6 +60,12 @@ function Unreached({ x }: { x: LeadState['unreached'][number] }) {
   const go = (kind: string, body: object = {}) => a.run(kind, () => s.act(kind, { id: x.id, ...body }))
   return <Ask title={`${x.name_of} hasn’t said if they’re coming`} sub={`${x.name}, ${x.label}, ${x.time}. Called twice.`} error={a.error}>
     <Button size="sm" look="primary" busy={a.busy === 'cannot'} onClick={() => go('cannot', { reason: 'Couldn’t be reached' })}>Find cover</Button><Button size="sm" busy={a.busy === 'check_one'} onClick={() => go('check_one')}>Call again</Button><Button size="sm" busy={a.busy === 'confirm'} onClick={() => go('confirm')}>They’re coming</Button></Ask>
+}
+function LimitAsk({ x }: { x: LeadState['asks'][number] }) {
+  const { s } = useLead(), a = useAction()
+  const go = (yes: boolean) => a.run(String(yes), () => s.act('settle_ask', { id: x.id, yes }))
+  return <Ask title={`${x.person} asks for ${x.text}`} sub={x.means || stamp(x.at)} error={a.error}>
+    <Button size="sm" look="primary" busy={a.busy === 'true'} onClick={() => go(true)}>Agree</Button><Button size="sm" busy={a.busy === 'false'} onClick={() => go(false)}>Refuse</Button></Ask>
 }
 function Advance({ x }: { x: LeadState['advances'][number] }) {
   const { s } = useLead(), a = useAction()

@@ -5,9 +5,9 @@ import { SessionContext } from '@/lib/session'
 import type { Call, Lang } from '@/lib/types'
 import { stationName, WORDS } from '@/lib/words'
 import { Button, Problem, tint, Voice } from '@/ui/base'
-import { LiveCall, ringing } from './engine'
+import { LiveCall, ringing, type Card, type Topic } from './engine'
 
-const Talk = createContext<() => void>(() => {})
+const Talk = createContext<(topic?: Topic) => void>(() => {})
 export const useTalk = () => useContext(Talk)
 
 /** Rings when ShiftVoice calls this person, and lets them start a call themselves from anywhere. */
@@ -15,7 +15,7 @@ export function CallLayer({ children, auto }: { children: ReactNode; auto?: bool
   const { s, d } = useContext(SessionContext)!
   const [live, setLive] = useState<{ c: LiveCall; ring: Call | null } | null>(null), [gone, setGone] = useState<string | null>(null)
   const ring = d.ring && d.ring.id !== gone && !live ? d.ring : null
-  const start = useCallback((r: Call | null) => { setLive({ c: new LiveCall(s.token, r?.id), ring: r }); void s.live.load(true) }, [s]), talk = useCallback(() => start(null), [start])
+  const start = useCallback((r: Call | null, topic?: Topic) => { setLive({ c: new LiveCall(s.token, r?.id, topic), ring: r }); void s.live.load(true) }, [s]), talk = useCallback((topic?: Topic) => start(null, topic), [start])
   const close = () => { live?.c.hangUp(); setLive(null); setTimeout(() => void s.live.load(true), 400) }
   useEffect(() => () => live?.c.hangUp(), [live])
   return (
@@ -88,9 +88,10 @@ function InCall({ c, ring, lang, close }: { c: LiveCall; ring: Call | null; lang
         </div>
       </div>
       {v.card && (
-        <div className={cn('enter mb-3 flex items-center gap-4 rounded-2xl p-5 text-ink', v.card.state === 'saved' ? 'bg-good' : 'bg-canvas')}>
-          <div className="min-w-0 flex-1"><p className="font-medium">{v.card.title}</p><p className="text-sm">{v.card.detail}</p></div>
-          {v.card.state === 'saved' ? <span className="inline-flex items-center gap-1 text-sm font-medium"><CheckIcon weight="bold" className="size-4" />{w.saved}</span>
+        <div className={cn('enter mb-3 flex flex-wrap items-center gap-4 rounded-2xl p-5 text-ink', v.card.state === 'saved' ? 'bg-good' : 'bg-canvas')}>
+          <div className="min-w-0 flex-1"><p className="font-medium">{v.card.title}</p>{v.card.detail && <p className="text-sm">{v.card.detail}</p>}</div>
+          {v.card.fields && <Details card={v.card} />}
+          {v.card.state === 'form' ? null : v.card.state === 'saved' ? <span className="inline-flex items-center gap-1 text-sm font-medium"><CheckIcon weight="bold" className="size-4" />{w.saved}</span>
             : !over && <Button size="sm" look="primary" onClick={c.yes}>{w.yes}</Button>}
         </div>
       )}
@@ -106,4 +107,11 @@ function InCall({ c, ring, lang, close }: { c: LiveCall; ring: Call | null; lang
     </Stage>
   )
 }
+const ORDER = ['Name', 'Role', 'Station', 'Outlet', 'Language', 'Monthly pay']
+/** Someone being added: each detail lands in its place as it's said. */
+const Details = ({ card }: { card: Card }) => (
+  <dl className="order-last grid w-full grid-cols-2 gap-x-6 gap-y-3 border-t border-ink/15 pt-4 text-sm">
+    {[...card.fields!, ...(card.missing ?? []).map((k): [string, string] => [k, ''])].sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0])).map(([k, x]) => <div key={k}><dt className="text-ink-2">{k}</dt><dd className="flex h-6 items-center text-base font-medium">{x ? <span className="enter block">{x}</span> : <span aria-label="Not said yet" className="block h-px w-10 bg-ink/40" />}</dd></div>)}
+  </dl>
+)
 const ROUND = 'press grid size-14 shrink-0 place-items-center rounded-xl'

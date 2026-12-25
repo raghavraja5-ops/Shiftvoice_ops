@@ -16,3 +16,7 @@ export const dayText = (day: string, o: Intl.DateTimeFormatOptions, lang = 'en-I
 export const addDays = (day: string, n: number) => { const d = noon(day); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 export const hour = (m: number) => `${(Math.floor(m / 60) + 11) % 12 + 1}${m % 60 ? ':' + String(m % 60).padStart(2, '0') : ''} ${m % 1440 < 720 ? 'am' : 'pm'}`
 export const hours = (s: { start: number; end: number }) => `${hour(s.start)} – ${hour(s.end)}`
+
+/** Minutes after midnight, to and from a time field. Midnight at the end of a day is 1440. */
+export const toClock = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+export const fromClock = (t: string, end?: boolean) => { const [h, m] = t.split(':').map(Number), x = h * 60 + m; return end && x === 0 ? 1440 : x }
