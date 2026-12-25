@@ -2,8 +2,9 @@
 
 **Live Demo: [https://shiftvoice-os.apps.grok.bot](https://shiftvoice-os.apps.grok.bot)**
 
-**Demo Video (90s):** [Watch the 90-second Domino Demo (MP4)](https://github.com/raghavraja5-ops/Shiftvoice_ops/releases/download/v0.2-demo/shiftvoice-domino-demo-90s.mp4)
-![ShiftVoice OS 15-second live Domino demo](docs/demo.gif)
+**Demo Video (90s):** [Watch the 90-second Domino Demo (MP4)](https://github.com/raghavraja5-ops/Shiftvoice_ops/releases/download/v0.2-demo/shiftvoice-domino-demo-90s.mp4) · [X demo post](https://x.com/raghav_raja_/status/2136412587856474204)
+
+![ShiftVoice OS 15s Domino Demo](docs/demo.gif)
 
 One voice note updates the kitchen, one diner call rescues the table, and the owner hears tonight’s brief before the rush is over.
 
@@ -44,7 +45,7 @@ Language catalog: [`GET /api/languages`](https://shiftvoice-os.apps.grok.bot/api
 | --- | --- |
 | Streaming TTFA | `1229 ms` |
 | Guardrail violations | `0` |
-| Pytest | `51/51` passing |
+| Pytest | `54/54` passing |
 | Live Telegram webhook | `@shiftvoice_ops_bot` |
 
 ## The 90-second domino
@@ -53,7 +54,11 @@ Language catalog: [`GET /api/languages`](https://shiftvoice-os.apps.grok.bot/api
 2. **Lie 2: Floor.** “I’ll call that 10-person booking back.” Loop 2 reads the live board, refuses the 86’d dish, blocks a 25% discount, and books Koramangala KOR-R4. The rescued table is worth ₹12,000.
 3. **Lie 3: Close.** “I’ll check the vendor receipt tomorrow.” Loop 3 speaks the owner brief. The FreshCrate morning check and “Do nahi, ek damaged hai” correction sit in the vendor tab.
 
-Judges can open the live board immediately. Kitchen notes, diner calls, scans, translations, Prism triage, the guided demo, and admin reset stay behind **Unlock Judge Mode**. Enter `SHIFTVOICE_PASSCODE` once per session.
+## Two ways to try the board
+
+**Interactive Sandbox Mode (Zero-Passcode).** Anyone can open the public board and run the 60-second guided demo, Loop 1 kitchen notes, Prism triage replay, Loop 2 table rescue, Document AI scan replay, and 10-language translation replay in the browser. These sandbox actions update local board state only. They are labeled Sandbox Replay and do not call paid Sarvam APIs or write the shared server snapshot. **Reset Sandbox** restores the local board.
+
+**Live Sarvam Mode (passcode-gated).** Enter `SHIFTVOICE_PASSCODE` once with **Unlock Live Sarvam Mode**. Live kitchen notes, diner calls, scans, translations, Prism triage, the guided demo, Telegram alerts, and admin reset then call the real backend.
 
 ## Architecture
 
@@ -96,7 +101,7 @@ Required and optional environment variables:
 | `TELEGRAM_ALLOWED_CHAT_IDS` | Optional | Comma-separated chat IDs allowed to update the board |
 | `DATABASE_URL` | Published host | Shared Postgres snapshot |
 
-Without `SARVAM_API_KEY`, fixture buttons and typed demo notes still update the board after Judge Mode is unlocked. Demo mode records ₹0.00.
+Without `SARVAM_API_KEY`, Live Sarvam Mode still uses fixture and typed demo notes after the passcode unlock. Interactive Sandbox Mode works with no passcode and records ₹0.00.
 
 Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an accidental leading `bot` prefix. Only allowlisted chat IDs can update the board. On the published app, startup registers `https://shiftvoice-os.apps.grok.bot/api/telegram/webhook`.
 
@@ -138,3 +143,4 @@ Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an a
 - `shiftvoice/loops.py`: Loop 1 and Loop 3
 - `shiftvoice/sarvam.py`: Sarvam client, including Prism Decisions API
 - `shiftvoice/static/index.html`: voice-first causality board
+- `shiftvoice/static/sandbox.js`: zero-passcode Interactive Sandbox Mode replay

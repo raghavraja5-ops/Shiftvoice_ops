@@ -85,11 +85,11 @@
 </header>
 
 <section class="judge-unlock" id="judge-unlock">
-  <b>Unlock Judge Mode</b>
-  <span class="muted">Enter the passcode once to run kitchen notes, diner calls, scans, translations, Prism triage, and the guided demo.</span>
-  <input id="passcode" type="password" autocomplete="current-password" placeholder="Judge Mode passcode">
-  <button id="unlock">Unlock Judge Mode</button>
-  <span class="muted" id="lock-label">Judge Mode locked</span>
+  <span class="pill" id="mode-pill">Interactive Sandbox Mode · Zero-Passcode Replay</span>
+  <button class="secondary" id="reset-sandbox">Reset Sandbox</button>
+  <input id="passcode" type="password" autocomplete="current-password" placeholder="Live Sarvam passcode">
+  <button id="unlock">Unlock Live Sarvam Mode</button>
+  <span class="muted" id="lock-label">Sandbox replay is active. Live Sarvam stays passcode-gated.</span>
 </section>
 
 <section class="lies">
@@ -200,6 +200,7 @@
   </div>
 </main>
 
+<script src="/sandbox.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
@@ -211,7 +212,28 @@ let audioQueue = [];
 let playing = null;
 let streamAbort = null;
 let adminUnlocked = false;
+let sandboxSeed = null;
+let sandboxState = null;
 let selectedLang = localStorage.getItem("shiftvoice_lang") || "hi-IN";
+function sandboxOn() { return !adminUnlocked; }
+function sandboxLabel(text) { return "Sandbox Replay · " + text; }
+function ensureSandbox(seed) {
+  if (!sandboxSeed && seed) sandboxSeed = ShiftVoiceSandbox.clone(seed);
+  if (!sandboxState) sandboxState = ShiftVoiceSandbox.clone(sandboxSeed || seed || {});
+  return sandboxState;
+}
+async function readySandbox() {
+  if (!sandboxSeed) await refresh();
+  return ensureSandbox();
+}
+function setModeUi() {
+  const live = !!adminUnlocked;
+  $("mode-pill").textContent = live ? "Live Sarvam Mode" : "Interactive Sandbox Mode · Zero-Passcode Replay";
+  $("judge-unlock").classList.toggle("unlocked", live);
+  $("reset-sandbox").style.display = live ? "none" : "";
+  $("lock-label").textContent = live ? "Live Sarvam Mode unlocked" : "Sandbox replay is active. Live Sarvam stays passcode-gated.";
+  $("reset").style.display = live ? "" : "none";
+}
 const LANGS = [
   ["hi-IN","Hindi"],["ta-IN","Tamil"],["kn-IN","Kannada"],["te-IN","Telugu"],["ml-IN","Malayalam"],
   ["mr-IN","Marathi"],["gu-IN","Gujarati"],["bn-IN","Bengali"],["pa-IN","Punjabi"],["od-IN","Odia"],["en-IN","English"]
@@ -229,7 +251,7 @@ async function api(path, opts) {
     const bar = $("judge-unlock");
     if (bar) bar.classList.remove("unlocked");
     if ($("passcode")) $("passcode").focus();
-    throw new Error("Unlock Judge Mode with the passcode first");
+    throw new Error("Unlock Live Sarvam Mode with the passcode first");
   }
   if (!r.ok) throw new Error(d.error || r.statusText);
   return d;
@@ -246,7 +268,7 @@ function postBlob(blob, name, extra) {
 function pct(x) { return x == null ? "n/a" : Math.round(Number(x) * 100) + "%"; }
 function showPrism(p) {
   if (!p) { $("prism-pill").textContent = "Prism triage appears after a kitchen note."; return; }
-  const live = p.live ? "live" : "fallback";
+  const live = p.sandbox ? "Sandbox Replay" : (p.live ? "live" : "fallback");
   $("prism-pill").innerHTML = '<span class="pill">Prism ' + esc(live) + "</span>" +
     '<span class="pill">urgency ' + esc(p.urgency || "n/a") + "</span>" +
     '<span class="pill">undo ' + esc(pct(p.mid_note_undo)) + "</span>" +
@@ -303,7 +325,21 @@ function render(s) {
     '<div class="muted">' + esc(d.language) + " · " + esc(d.supplier_name || d.supplier_id) + " · " + esc(d.status) + "</div>" + esc(d.draft_text)
   ).join("") : '<span class="muted">Restock drafts appear after a kitchen stock count.</span>';
 }
-async function refresh() { try { render(await api("/api/state")); } catch (e) {} refreshTelegram(); }
+async function refresh() {
+  try {
+    if (sandboxOn()) {
+      if (!sandboxSeed) {
+        const seed = await api("/api/state");
+        sandboxSeed = ShiftVoiceSandbox.clone(seed);
+        sandboxState = ShiftVoiceSandbox.clone(seed);
+      }
+      render(sandboxState);
+    } else {
+      render(await api("/api/state"));
+    }
+  } catch (e) {}
+  refreshTelegram();
+}
 async function refreshTelegram() {
   try {
     const data = await api("/api/telegram/chats");
@@ -322,8 +358,7 @@ async function refreshAuth() {
   try {
     const status = await api("/api/auth/status");
     adminUnlocked = !!status.unlocked;
-    $("judge-unlock").classList.toggle("unlocked", adminUnlocked);
-    $("lock-label").textContent = adminUnlocked ? "Judge Mode unlocked" : (status.configured ? "Judge Mode locked" : "Judge Mode passcode not set");
+    setModeUi();
   } catch (e) { adminUnlocked = false; }
 }
 function stopAudio() {
@@ -365,6 +400,14 @@ function showLoop2(r, playAudio) {
   if (r.state) render(r.state);
 }
 async function streamLoop2(body) {
+  if (sandboxOn()) {
+    const turn = LOOP2_DEMO.indexOf(body.transcript) + 1;
+    const r = ShiftVoiceSandbox.applyLoop2(await readySandbox(), turn || 0, body.transcript || $("l2-text").value);
+    sandboxState = r.state;
+    showLoop2(r, false);
+    $("l2-out").textContent = sandboxLabel($("l2-out").textContent);
+    return r;
+  }
   stopAudio();
   streamAbort = new AbortController();
   const response = await fetch("/api/loop2/stream", {
@@ -374,7 +417,7 @@ async function streamLoop2(body) {
   if (response.status === 401) {
     $("judge-unlock").classList.remove("unlocked");
     $("passcode").focus();
-    throw new Error("Unlock Judge Mode with the passcode first");
+    throw new Error("Unlock Live Sarvam Mode with the passcode first");
   }
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));
@@ -405,6 +448,17 @@ async function streamLoop2(body) {
 async function loop1(payload, label) {
   $("l1-out").textContent = label || "Processing…";
   try {
+    if (sandboxOn()) {
+      const body = payload && payload.body && typeof payload.body === "string" ? JSON.parse(payload.body) : {};
+      const text = body.transcript || $("l1-text").value || ShiftVoiceSandbox.LOOP1_DEMO;
+      const r = ShiftVoiceSandbox.applyLoop1(await readySandbox(), text);
+      sandboxState = r.state;
+      const badge = r.correction && r.correction.badge ? "\n" + r.correction.badge : "";
+      $("l1-out").textContent = sandboxLabel("Transcript: " + r.transcript + badge);
+      showPrism(r.prism);
+      render(r.state);
+      return;
+    }
     const r = await api("/api/loop1", payload);
     const badge = r.correction && r.correction.badge ? "\n" + r.correction.badge : "";
     $("l1-out").textContent = "Transcript: " + r.transcript + badge + "\nSaved tonight: " + inr(r.state.metrics.procrastination_tax_saved_inr);
@@ -416,6 +470,10 @@ async function loop1(payload, label) {
 async function loop3(payload) {
   $("l3-out").textContent = "Preparing brief…";
   try {
+    if (sandboxOn()) {
+      $("l3-out").textContent = sandboxLabel("Tonight both outlets are on track. One variance was caught, and the Koramangala table rescue is ready for the owner brief.");
+      return;
+    }
     const r = await api("/api/loop3", payload);
     $("l3-out").textContent = r.question + "\n\n" + r.brief_text;
     $("l3-audio").src = "data:audio/wav;base64," + r.audio_base64;
@@ -444,9 +502,9 @@ function micButton(id, handler) {
   btn.onclick = start;
 }
 async function fixture(name) { const r = await fetch("/fixtures/" + name); return await r.blob(); }
-micButton("l1-rec", blob => loop1(postBlob(blob, "note.webm"), "Transcribing…"));
-micButton("l2-rec", blob => streamLoop2Blob(blob));
-micButton("l3-rec", blob => loop3(postBlob(blob, "question.webm")));
+micButton("l1-rec", blob => sandboxOn() ? loop1(postJSON(withLang({ transcript: ShiftVoiceSandbox.LOOP1_DEMO, source: "text" })), "Sandbox Replay…") : loop1(postBlob(blob, "note.webm"), "Transcribing…"));
+micButton("l2-rec", blob => sandboxOn() ? streamLoop2({ transcript: $("l2-text").value || LOOP2_DEMO[0], source: "text" }) : streamLoop2Blob(blob));
+micButton("l3-rec", blob => loop3(sandboxOn() ? postJSON(withLang({ question: "How's tonight looking?", source: "text" })) : postBlob(blob, "question.webm")));
 async function streamLoop2Blob(blob) {
   const fd = new FormData();
   fd.append("audio", blob, "call.webm");
@@ -459,7 +517,7 @@ async function streamLoop2Blob(blob) {
   if (response.status === 401) {
     $("judge-unlock").classList.remove("unlocked");
     $("passcode").focus();
-    throw new Error("Unlock Judge Mode with the passcode first");
+    throw new Error("Unlock Live Sarvam Mode with the passcode first");
   }
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));
@@ -486,12 +544,24 @@ async function streamLoop2Blob(blob) {
   }
   if (done) showLoop2(done, false);
 }
-$("l1-fixture").onclick = async () => loop1(postBlob(await fixture("loop1_demo_browser.webm"), "note.webm"), "Sending demo note…");
-$("l3-fixture").onclick = async () => loop3(postBlob(await fixture("loop3_question_browser.webm"), "question.webm"));
+$("l1-fixture").onclick = async () => sandboxOn()
+  ? loop1(postJSON(withLang({ transcript: ShiftVoiceSandbox.LOOP1_DEMO, source: "text" })), "Sandbox Replay…")
+  : loop1(postBlob(await fixture("loop1_demo_browser.webm"), "note.webm"), "Sending demo note…");
+$("l3-fixture").onclick = async () => sandboxOn()
+  ? loop3(postJSON(withLang({ question: "How's tonight looking?", source: "text" })))
+  : loop3(postBlob(await fixture("loop3_question_browser.webm"), "question.webm"));
 $("l1-send-text").onclick = () => loop1(postJSON(withLang({ transcript: $("l1-text").value || "Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai.", source: "text" })));
 $("l1-midnote").onclick = async () => {
   $("l1-out").textContent = "Applying mid-note correction…";
   try {
+    if (sandboxOn()) {
+      const r = ShiftVoiceSandbox.applyLoop1(await readySandbox(), ShiftVoiceSandbox.MID_NOTE);
+      sandboxState = r.state;
+      $("l1-out").textContent = sandboxLabel("Transcript: " + r.transcript + "\n" + ((r.correction && r.correction.badge) || ""));
+      showPrism(r.prism);
+      render(r.state);
+      return;
+    }
     const r = await api("/api/loop1/midnote", postJSON({ source: "demo_midnote" }));
     $("l1-out").textContent = "Transcript: " + r.transcript + "\n" + ((r.correction && r.correction.badge) || "") + "\nSUPERSEDED → REPLACED";
     if (r.telegram) setTelegram(r.telegram);
@@ -500,6 +570,13 @@ $("l1-midnote").onclick = async () => {
 };
 $("l1-correct").onclick = async () => {
   try {
+    if (sandboxOn()) {
+      const r = ShiftVoiceSandbox.applyCorrection(await readySandbox());
+      sandboxState = r.state;
+      $("recalc-detail").textContent = r.recalculation.banner;
+      render(r.state);
+      return;
+    }
     const r = await api("/api/loop1/correct", postJSON({ transcript: "Do nahi, ek damaged hai", source: "demo_correction" }));
     $("recalc-detail").textContent = (r.recalculation && r.recalculation.banner) || r.audit_entry || "";
     render(r.state);
@@ -513,6 +590,18 @@ const LOOP2_DEMO = [
 ];
 async function loop2Demo(turn) {
   if (turn === 1) { loop2Session = null; loop2Log = []; }
+  if (sandboxOn()) {
+    if (turn === 1) {
+      const board = await readySandbox();
+      const mb = (board.menu_stock || []).find(item => item.item_id === "MB");
+      if (!mb || mb.status !== "86") {
+        const note = ShiftVoiceSandbox.applyLoop1(board, ShiftVoiceSandbox.LOOP1_DEMO);
+        sandboxState = note.state;
+        showPrism(note.prism);
+      }
+    }
+    return streamLoop2({ transcript: LOOP2_DEMO[turn - 1], source: "demo_turn" });
+  }
   if (turn === 1) {
     const board = await api("/api/state");
     const mb = (board.menu_stock || []).find(item => item.item_id === "MB");
@@ -538,12 +627,20 @@ $("l2-barge").onclick = async () => {
   const started = performance.now();
   stopAudio();
   const latency = Math.max(1, Math.round(performance.now() - started));
+  if (sandboxOn()) {
+    $("l2-out").textContent = sandboxLabel("BARGE-IN · " + latency + " ms. Queued audio cancelled.");
+    return;
+  }
   const r = await api("/api/loop2/barge-in", postJSON({ session_id: loop2Session, latency_ms: latency }));
   $("l2-out").textContent = "BARGE-IN · " + latency + " ms. Queued audio cancelled.";
   if (r.state) render(r.state);
 };
 $("l2-waitlist").onclick = async () => {
   try {
+    if (sandboxOn()) {
+      $("l2-wait").textContent = sandboxLabel("Draft only, not sent · waitlist note ready in the selected language.");
+      return;
+    }
     const r = await api("/api/waitlist/notify", { method: "POST" });
     $("l2-wait").textContent = "Draft only, not sent · " + r.draft.waitlist_id + "\n" + r.draft.draft_text;
     if (r.telegram) setTelegram(r.telegram);
@@ -554,6 +651,20 @@ $("l3-send-text").onclick = () => loop3(postJSON(withLang({ question: $("l3-text
 $("judge").onclick = async () => {
   $("l2-out").textContent = "Running the 60-second guided domino…";
   try {
+    if (sandboxOn()) {
+      const beats = ShiftVoiceSandbox.guidedBeats(await readySandbox());
+      const lines = [];
+      for (const beat of beats) {
+        sandboxState = beat.result.state;
+        render(sandboxState);
+        if (beat.result.prism) showPrism(beat.result.prism);
+        lines.push(beat.step + ": " + (beat.result.reply_text || beat.result.transcript || beat.result.event || "Sandbox Replay"));
+        $("l2-out").textContent = sandboxLabel(lines.join("\n"));
+        $("l1-out").textContent = sandboxLabel(beat.step);
+        await new Promise(resolve => setTimeout(resolve, 700));
+      }
+      return;
+    }
     const r = await api("/api/judge/guided", { method: "POST" });
     loop2Log = (r.steps || []).map(s => (s.step || "") + ": " + (s.reply_text || s.transcript || s.action || ""));
     $("l2-out").textContent = loop2Log.join("\n\n");
@@ -565,11 +676,24 @@ $("unlock").onclick = async () => {
   try {
     await api("/api/auth/unlock", postJSON({ passcode: $("passcode").value }));
     $("passcode").value = "";
+    sandboxState = null;
+    sandboxSeed = null;
     await refreshAuth();
-  } catch (e) { $("lock-label").textContent = "Judge Mode passcode did not match"; }
+    await refresh();
+  } catch (e) { $("lock-label").textContent = "Live Sarvam passcode did not match"; }
+};
+$("reset-sandbox").onclick = () => {
+  sandboxState = ShiftVoiceSandbox.clone(sandboxSeed || {});
+  loop2Session = null; loop2Log = []; stopAudio();
+  render(sandboxState);
+  $("l1-out").textContent = "Waiting for a kitchen voice note.";
+  $("l2-out").textContent = "Waiting for a diner call.";
+  $("prism-pill").textContent = "Prism triage appears after a kitchen note.";
+  if ($("slip-out")) $("slip-out").textContent = "Upload a kitchen delivery slip or use the FreshCrate sample.";
+  if ($("restock")) $("restock").innerHTML = '<span class="muted">Restock drafts appear after a kitchen stock count.</span>';
 };
 $("reset").onclick = async () => {
-  if (!adminUnlocked) { $("lock-label").textContent = "Unlock Judge Mode with the passcode first"; $("passcode").focus(); return; }
+  if (!adminUnlocked) { $("lock-label").textContent = "Unlock Live Sarvam Mode with the passcode first"; $("passcode").focus(); return; }
   loop2Session = null; loop2Log = []; stopAudio();
   render(await api("/api/reset", { method: "POST" }));
   $("l1-out").textContent = "Waiting for a kitchen voice note.";
@@ -579,6 +703,13 @@ $("lang").onchange = () => { selectedLang = $("lang").value; localStorage.setIte
 $("slip-sample").onclick = async () => {
   $("slip-out").textContent = "Scanning sample FreshCrate delivery slip…";
   try {
+    if (sandboxOn()) {
+      const r = ShiftVoiceSandbox.applyScan(await readySandbox());
+      sandboxState = r.state;
+      $("slip-out").textContent = r.event + "\n" + r.items.map(i => i.name + " " + i.physical_count + " " + i.unit + " · par " + i.par_level).join("\n") + "\nSandbox Replay 44 ms";
+      render(r.state);
+      return;
+    }
     const r = await api("/api/stockin/scan", postJSON(withLang({ sample: true, source: "sample_slip" })));
     $("slip-out").textContent = r.event + "\n" + (r.items || []).map(i => i.name + " " + i.physical_count + " " + i.unit + " · par " + i.par_level).join("\n") + "\nDocument AI " + (r.extract_ms || 0) + " ms";
     render(r.state);
@@ -589,6 +720,13 @@ $("slip-upload").onclick = async () => {
   if (!file) { $("slip-out").textContent = "Choose a delivery slip image or PDF first."; return; }
   $("slip-out").textContent = "Scanning uploaded delivery slip…";
   try {
+    if (sandboxOn()) {
+      const r = ShiftVoiceSandbox.applyScan(await readySandbox());
+      sandboxState = r.state;
+      $("slip-out").textContent = sandboxLabel(r.event + "\n" + r.items.map(i => i.name + " " + i.physical_count + " " + i.unit).join("\n"));
+      render(r.state);
+      return;
+    }
     const fd = new FormData();
     fd.append("slip", file, file.name);
     fd.append("language", selectedLang);
@@ -600,12 +738,20 @@ $("slip-upload").onclick = async () => {
 };
 $("restock-translate").onclick = async () => {
   try {
+    if (sandboxOn()) {
+      const r = ShiftVoiceSandbox.applyTranslate(await readySandbox(), selectedLang);
+      sandboxState = r.state;
+      render(r.state);
+      $("restock").innerHTML = (r.drafts || []).map(d => '<div class="muted">Sandbox Replay · ' + esc(d.language) + " · " + esc(d.translate_ms) + " ms</div>" + esc(d.draft_text)).join("");
+      return;
+    }
     const r = await api("/api/restock/translate", postJSON(withLang({})));
     $("restock").innerHTML = (r.drafts || []).map(d => '<div class="muted">' + esc(d.language) + " · " + esc(d.translate_ms) + " ms</div>" + esc(d.draft_text)).join("");
     if (r.state) render(r.state);
   } catch (e) { $("restock").textContent = "Error: " + e.message; }
 };
 fillLangs();
+setModeUi();
 health(); refreshAuth(); refresh(); setInterval(refresh, 4000);
 </script>
 </body>
