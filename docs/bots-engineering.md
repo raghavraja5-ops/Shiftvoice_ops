@@ -1,99 +1,72 @@
 # ShiftVoice: how it's built and who can do what
 
-**The promise:** when a dish runs out, ShiftVoice helps save the order and shows the owner what it cost.
+**What it does:** when someone can't come to work, ShiftVoice calls the team, agrees the terms and updates the roster. Every extra shift, day off and advance goes into that person's hisaab (pay record).
 
 The server is in `bot/`, the app is in `web/`. Neither changes nor depends on the older demo in `app.py`.
 
-## What happens when a dish runs out
-1. The cook holds one button and says it. There are 60 seconds to undo.
-2. Waiters, bookings and the online menu stop selling it straight away. The counter gets a timed task for Swiggy and Zomato.
-3. A customer whose order has that dish chooses on their own phone: another dish, remove it, or cancel. Swiggy and Zomato customers are handled by the counter.
-4. If nobody has answered in 2 minutes the manager is asked too, then the owner at 4.
-5. The owner sees sales kept, sales lost and requests missed, for each dish.
-
-## The screens
-| Who | Address | What it's for |
-|---|---|---|
-| Customer | `/menu/<code>`, `/order/<private link>`, `/book/<code>` | Order, choose a replacement, book a table |
-| Cook | `/` | One talk button, undo, what's finished |
-| Counter, waiter | `/`, `/stock`, `/ask` | Orders to change, delivery app tasks, menu, questions |
-| Manager, owner | The same, plus `/team` | Sales at risk, kept, lost and missed, suppliers, people, rules |
-| Demo | `/demo` | Customer, cook and owner phones, all live |
-
-## How the numbers are counted
-- **Kept:** the final bill of every order that lost a dish but stayed. Sales, not profit.
-- **Lost:** cancelled orders, plus the difference when someone chose something cheaper.
-- **At risk:** orders still waiting for an answer.
-- **Missed:** requests for a dish after it ran out. One person asking twice for the same dish counts once.
-
-A report the cook undoes is not counted as kept.
-
-## Rules that protect customers
-- Plates are counted down as they're ordered, and an order bigger than what's left is refused. Delivery stops first, so tables get the last plates.
-- A vegetarian dish is only ever replaced by another vegetarian dish, whoever makes the change.
-- If a replacement also finishes, the customer is asked again.
+## What happens when someone can't come
+1. They tell ShiftVoice by voice or tap, or say so when it calls the evening before. If nobody checks in 20 minutes after the start, the search begins by itself.
+2. Code picks who can be asked: knows the station, has had enough rest, isn't working, hasn't done too many extra shifts. Fewest recent extras first, then lowest cost.
+3. One phone rings at a time. The agent can offer extra pay or a different day off, inside the owner's limits.
+4. The first clear yes gets the shift. The roster and the hisaab change together.
+5. If nobody agrees, the manager sees who was asked and what each said, and chooses: offer more, pick someone, or run short.
+6. If the person drops out later, the deal is taken back and the search starts again.
 
 ## Who can do what
-The table is `PERMS` in `bot/access.py`. It's checked on the server for every tap and every spoken word.
+| | Staff | Manager | Owner |
+|---|---|---|---|
+| Own shifts, own hisaab, ask for an advance | Yes | Yes | Yes |
+| Everyone's shifts and staff pay | No | Own outlet | All outlets |
+| Change the roster, call for cover, approve pay | No | Own outlet | All outlets |
+| Add people | No | Staff at own outlet | Anyone |
+| Change limits | No | No | Yes |
 
-| Action | Cook | Counter | Waiter | Manager | Owner |
-|---|---|---|---|---|---|
-| Say a dish is finished or back | Yes | Asks the kitchen | Asks the kitchen | Yes | Yes |
-| Undo | Own, for 60 seconds | | | Yes | Yes |
-| Mark a dish off Swiggy or Zomato | | Yes | | Yes | Yes |
-| Change a table's order | | | Yes | Yes | Yes |
-| Change a delivery order | | Yes | | Yes | Yes |
-| See prices | | Yes | Yes | Yes | Yes |
-| Note that a guest asked for a finished dish | | Yes | Yes | Yes | Yes |
-| Approve supplier orders | | | | Up to a limit | Yes |
-| Add staff | | | | Floor staff, own outlet | Yes |
-| Change rules | | | | | Yes |
+`access.py` holds this one table. Every tap and every spoken request goes through it on the server. The agent is only given the facts and tools its caller's role allows, so it can't reveal what it never received. Calls that staff start themselves are private to them.
 
-- Everyone except the owner acts only at their own outlet. The outlet comes from their sign-in, not from the browser.
-- What a role can't see is never sent to that phone.
-- Refusals are recorded under Team, Activity.
-- Work goes to the nearest person first. The manager sees it after 2 minutes, the owner after 4. The owner can change both.
+## How a live call works
+`browser microphone → /api/live (WebSocket) → Sarvam`
 
-## One spoken sentence
-1. The phone records. Sarvam `saaras:v4` turns it into text.
-2. `understand.py` reads it. Simple phrases match word lists instantly. Anything else goes to `sarvam-105b-conversations`.
-3. Code, not the model, decides which dish was meant. Unclear dish or unclear "not": it asks and changes nothing.
-4. `access.py` checks the role and outlet.
-5. `engine.py` records the stop and works out the rest: dishes, apps, open orders, supplier draft.
-6. The reply is written by code and spoken by `bulbul:v4-flash`.
-
-The model never decides permissions, prices, tables or stock. An answer containing a number that isn't in the facts is thrown away.
-
-## Real and simulated
-| Real | Simulated |
+| Step | Sarvam model |
 |---|---|
-| Speech in, speech out, understanding | The restaurant, its staff, orders and suppliers |
-| Roles, invites, sign-out, activity log | Swiggy and Zomato: a person taps Done, we don't connect to them |
-| The chain reaction and all timings | The online menu is our own page. No payment is taken |
-| Table availability and booking rules | No real table is booked |
-| WhatsApp button opens WhatsApp with the text ready | Nothing is sent by itself |
+| Hears, in two live transcripts: the person's language and automatic detection | `saaras:v4` |
+| Thinks, looks things up and acts, with tools | `sarvam-105b-conversations` |
+| Speaks as soon as the first phrase is ready | `bulbul:v4-flash` |
+| English for the manager | `sarvam-105b-conversations`, then `mayura:v1` if that fails |
 
-## Running it
+- **It never uses fixed sentences.** Facts are read from the database before every reply.
+- **It can be interrupted.** The voice stops, and only what the person actually heard is remembered.
+- **Talking changes nothing by itself.** A deal is held until the next reply is a clear yes. Code decides that, checks the limits again, then saves it.
+- **It can't claim what didn't happen.** Sentences such as "it's confirmed" or "I asked the manager" are checked before they're spoken.
+
+## Code
+| File | Job |
+|---|---|
+| `config.py` | Sample restaurant, stations, default limits, languages |
+| `access.py` | Who can do what |
+| `store.py` | SQLite |
+| `engine.py` | Roster, cover, limits, hisaab. No AI in here |
+| `agent.py` | What the agent knows, its tools, holding and saving a yes |
+| `speech.py` | Sarvam: hearing, thinking, speaking |
+| `live.py` | One live call: turns, interruptions, silence |
+| `view.py`, `server.py` | What each role is sent, and the web addresses |
+
+## Run it
 ```bash
 pip install -r bot/requirements.txt
 ```
 ```bash
+cd web && npm install && npm run build
+```
+```bash
 SARVAM_API_KEY=your-key python -m bot.server
 ```
+Tests need no key:
 ```bash
 python -m unittest tests.test_bots
 ```
-The built app is already in `bot/static`. To change it, edit `web/` and rebuild:
-```bash
-cd web && npm install && npm run build
-```
-It uses React, Tailwind, Base UI and Phosphor icons.
-In production use one gunicorn process with threads (`gunicorn -w 1 --threads 24 bot.wsgi:app`), because the clock and the voice tickets live in memory.
+In production run one gunicorn worker with threads, because live calls are held in memory: `gunicorn -w 1 --threads 64 bot.wsgi:app`. Set `BOT_DB` to the database file and `BOT_URL` to the public address.
 
-Spending on the shared key is capped per day: `BOT_CAP_DAY` (all demos), `BOT_CAP_WS` (one demo), `BOT_CAP_IP` (new demos per network). Demos are deleted after 7 quiet days.
-
-## Not done yet
-- Alerts when the customer's page is closed. They have to keep it open.
-- WhatsApp and Telegram messages. They would call the same `talk.turn`, so roles would apply there too.
-- Editing the menu, and signing up a real restaurant.
-- Hindi, Tamil and Kannada wording needs a check by native speakers.
+## Limits today
+- Calls ring inside the web app, so it has to be open. Ringing a phone number needs a telephony provider.
+- The sample restaurant's past month is made-up data.
+- No restaurant has used it yet, and it hasn't been tested with kitchen noise.

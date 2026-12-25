@@ -7,28 +7,22 @@ import sqlite3
 import threading
 import time
 
-PATH = os.environ.get("BOT_DB", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "shiftvoice.db"))
+PATH = os.environ.get("BOT_DB", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "shifts.db"))
 LOCK = threading.RLock()
 
 SCHEMA = """
-create table if not exists ws(id text primary key, created real, seen real, rev integer default 1, rules text, public text unique, demo integer default 1);
-create table if not exists people(id text primary key, ws text, name text, role text, outlet text, lang text, active integer default 1, invited_by text);
+create table if not exists ws(id text primary key, created real, seen real, rev integer default 1, rules text, checked text, demo integer default 1);
+create table if not exists people(id text primary key, ws text, name text, role text, outlet text, lang text, pay integer default 0, skills text default '[]', active integer default 1, invited_by text);
 create table if not exists sessions(token text primary key, person text, ws text, created real);
 create table if not exists invites(code text primary key, person text, ws text, expires real, used real);
-create table if not exists stops(id text primary key, ws text, outlet text, item text, mode text, left_n integer, until real, by text, at real, heard text, ended real, ended_by text, nudged real, undone integer default 0, counted integer default 0);
-create table if not exists listings(ws text, outlet text, channel text, dish text, is_on integer, changed real, primary key(ws,outlet,channel,dish));
-create table if not exists tasks(id text primary key, ws text, outlet text, channel text, want integer, dishes text, stop text, created real, reminded real, alerted real, done real, done_by text, cancelled real);
-create table if not exists orders(id text primary key, ws text, outlet text, channel text, code text, guest text, lines text, at real, state text, flagged real, level integer default 0, stop text, resolved text, resolved_at real, resolved_by text, track text, was integer, held text);
-create table if not exists asks(id text primary key, ws text, outlet text, dish text, who text, source text, at real, unique(ws,outlet,dish,who));
-create table if not exists drafts(id text primary key, ws text, outlet text, supplier text, lines text, total integer, created real, state text, by text, at real);
-create table if not exists checks(id text primary key, ws text, outlet text, item text, asked_by text, at real, state text, by text);
-create table if not exists rule_drafts(id text primary key, ws text, by text, heard text, change text, readback text, at real, state text);
-create table if not exists bookings(id text primary key, ws text, outlet text, tbl text, starts real, party integer, name text, phone text, note text, at real, state text, source text);
-create table if not exists guests(id text primary key, ws text, outlet text, slots text, log text, at real);
-create table if not exists messages(id integer primary key autoincrement, ws text, thread text, outlet text, who text, person text, text text, card text, lang text, at real, rid text);
-create unique index if not exists messages_rid on messages(ws, rid) where rid is not null;
-create index if not exists messages_thread on messages(ws, thread, id);
-create table if not exists pending(ws text, person text, thread text, data text, at real, primary key(ws,person,thread));
+create table if not exists shifts(id text primary key, ws text, outlet text, day text, start integer, end integer, station text, person text, state text, was text, note text);
+create index if not exists shifts_day on shifts(ws, day);
+create table if not exists covers(id text primary key, ws text, outlet text, shift text, state text, cap integer, people text, by text, at real, done_at real, person text, deal text);
+create table if not exists calls(id text primary key, ws text, outlet text, person text, kind text, cover text, shift text, state text, at real, answered real, ended real, outcome text, said text, log text default '[]', english text);
+create index if not exists calls_person on calls(ws, person, state);
+create table if not exists ledger(id text primary key, ws text, outlet text, person text, kind text, amount integer, day text, note text, state text, call text, by text, at real);
+create table if not exists notes(id text primary key, ws text, outlet text, person text, text text, at real, reply text, replied_by text, replied_at real);
+create table if not exists payruns(ws text, outlet text, month text, by text, at real, total integer, primary key(ws, outlet, month));
 create table if not exists log(id integer primary key autoincrement, ws text, outlet text, person text, what text, allowed integer, at real);
 create table if not exists usage(day text, scope text, n real, primary key(day,scope));
 """

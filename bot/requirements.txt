@@ -2,3 +2,5 @@ flask>=3.0
 gunicorn>=22
 requests>=2.31
 segno>=1.6
+simple-websocket>=1.1
+websockets>=15

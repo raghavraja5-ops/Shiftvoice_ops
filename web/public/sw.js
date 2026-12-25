@@ -1,5 +1,5 @@
-// Keeps the app opening when the kitchen's internet drops. Data and voice always come from the network.
-const CACHE = 'shiftvoice-2'
+// Keeps the app opening when the internet drops. Data and voice always come from the network.
+const CACHE = 'shiftvoice-3'
 addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.add('/')).then(() => skipWaiting())))
 addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => clients.claim())))
 addEventListener('fetch', e => {

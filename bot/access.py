@@ -1,23 +1,20 @@
 """Who can do what. One table, checked on the server for taps and for speech alike."""
 
-ROLES = {"cook": "Cook", "counter": "Counter", "waiter": "Waiter", "manager": "Manager", "owner": "Owner"}
+ROLES = {"staff": "Staff", "manager": "Manager", "owner": "Owner"}
 
-A = set(ROLES)
+ALL, LEAD, OWNER = {"staff", "manager", "owner"}, {"manager", "owner"}, {"owner"}
 PERMS = {
-    "stock.view": ("See what is finished", A),
-    "stock.report": ("Say a dish is finished or back", {"cook", "manager", "owner"}),
-    "stock.ask": ("Ask the kitchen to check a dish", {"counter", "waiter"}),
-    "demand.note": ("Note that a guest asked for a finished dish", {"counter", "waiter", "manager", "owner"}),
-    "task.done": ("Mark a dish off on Swiggy or Zomato", {"counter", "manager", "owner"}),
-    "order.table": ("Change a table's order", {"waiter", "manager", "owner"}),
-    "order.delivery": ("Change a delivery order", {"counter", "manager", "owner"}),
-    "booking.view": ("See bookings", {"waiter", "counter", "manager", "owner"}),
-    "money.view": ("See prices and totals", {"waiter", "counter", "manager", "owner"}),
-    "supplier.approve": ("Approve supplier orders", {"manager", "owner"}),
-    "report.view": ("See the night's numbers", {"manager", "owner"}),
-    "team.manage": ("Add and remove staff", {"manager", "owner"}),
-    "log.view": ("See who did what", {"manager", "owner"}),
-    "rules.change": ("Change the restaurant's rules", {"owner"}),
+    "own.view": ("See own shifts and hisaab", ALL),
+    "own.shift": ("Confirm or give up own shift", ALL),
+    "own.advance": ("Ask for an advance", {"staff", "manager"}),
+    "roster.view": ("See everyone's shifts", LEAD),
+    "roster.edit": ("Change the roster", LEAD),
+    "cover.run": ("Call people to cover a shift", LEAD),
+    "pay.view": ("See staff pay records", LEAD),
+    "pay.approve": ("Approve advances and the pay list", LEAD),
+    "calls.view": ("Read call records", LEAD),
+    "team.manage": ("Add and remove people", LEAD),
+    "rules.change": ("Change the limits", OWNER),
 }
 
 
@@ -35,16 +32,20 @@ def can(person, perm, outlet=None):
 
 def need(person, perm, outlet=None):
     if not can(person, perm, outlet):
-        if person["role"] in PERMS[perm][1]:
-            raise Denied(perm, "That belongs to the other outlet.")
-        raise Denied(perm)
+        raise Denied(perm, "That belongs to the other outlet." if person["role"] in PERMS[perm][1] else None)
 
 
-def can_manage(person, role, outlet):
-    """Managers add floor staff at their own outlet. Only the owner makes managers and owners."""
-    if person["role"] == "owner":
+def sees_pay(viewer, person):
+    """Own pay always. A manager sees the staff at their outlet, never another manager. The owner sees all."""
+    if viewer["id"] == person["id"] or viewer["role"] == "owner":
         return True
-    return person["role"] == "manager" and role in {"cook", "counter", "waiter"} and outlet == person["outlet"]
+    return viewer["role"] == "manager" and person["role"] == "staff" and person["outlet"] == viewer["outlet"]
+
+
+def can_manage(viewer, role, outlet):
+    if viewer["role"] == "owner":
+        return True
+    return viewer["role"] == "manager" and role == "staff" and outlet == viewer["outlet"]
 
 
 def matrix():

@@ -1,49 +1,29 @@
-export type Role = 'cook' | 'counter' | 'waiter' | 'manager' | 'owner'
+export type Role = 'staff' | 'manager' | 'owner'
 export type Lang = 'en-IN' | 'hi-IN' | 'ta-IN' | 'kn-IN'
+export type ShiftState = 'planned' | 'confirmed' | 'in' | 'done' | 'absent' | 'off' | 'open' | 'short'
 
-export interface Dish { id: string; name: string; course: string; veg: boolean; sell: boolean; deliver: boolean; left: number | null; since: number | null; why: string | null; price?: number }
-export interface Stop {
-  id: string; item: string; name: string; mode: 'off' | 'low'; left: number | null; at: number; until: number | null; nudged: boolean; by?: string; outlet: string; counted: boolean; equipment: boolean
-  dishes: string[]; undo_until: number | null; told: { to: string; done: number | null; since?: number }[]
+export interface Shift { id: string; day: string; label: string; start: number; end: number; time: string; station: string; name: string; person: string | null; state: ShiftState; outlet: string; was?: string }
+export interface Line { who: 'bot' | 'them'; text: string; lang?: string; en?: string }
+export interface Call { id: string; kind: 'cover' | 'check' | 'talk'; state: 'ringing' | 'live' | 'done' | 'missed' | 'declined'; at: number; person: string; outcome: 'yes' | 'no' | null; said: string | null; title: string | null; time: string | null; cover: string | null; seconds: number | null; log?: Line[]; shift?: Shift }
+export interface Deal { kind: 'extra' | 'day_off'; rupees: number; day: string | null; label?: string }
+export interface Asked { id: string; name: string; state: 'waiting' | 'ringing' | 'talking' | 'yes' | 'no' | 'no_answer' | 'skipped'; why?: string; said?: string; extra?: number; cost?: number }
+export interface Cover { id: string; state: 'calling' | 'manager' | 'covered'; cap: number; at: number; done_at: number | null; by?: string; deal: Deal | null; shift: Shift; people: Asked[]; call: Call | null }
+export interface Entry { id: string; kind: 'extra' | 'day_off' | 'advance'; amount: number; day: string; note: string; state: 'agreed' | 'pending' | 'refused'; call: string | null }
+export interface Hisaab { month: string; monthly: number; worked: number; absent: number; unpaid: number; base: number; extra: number; advance: number; total: number; entries: Entry[] }
+export interface Person { id: string; name: string; role: Role; role_name: string; outlet: string | null; outlet_name: string; lang: string; skills: string[]; can: boolean }
+export interface Pay extends Hisaab { id: string; name: string; outlet_name: string; role: Role }
+export interface Stats { outlet: string; covered: number; empty: number; extra: number; days: number; calls: number; minutes: number | null }
+export interface Limits { max_extra: number; min_rest: number; no_off: number[]; max_covers: number; paid_leaves: number; check_at: number; auto: boolean }
+export interface Day { total: number; covered: number; confirmed: number }
+
+interface Base { rev: number; now: number; today: string; tomorrow: string; restaurant: string; me: { id: string; name: string; role: Role; role_name: string; lang: Lang; outlet: string | null }; can: string[]; langs: Record<Lang, string>; ring: Call | null }
+export interface CrewState extends Base { shifts: Shift[]; hisaab: Hisaab; notes: { id: string; text: string; at: number; reply: string | null; replied_by: string | null }[] }
+export interface LeadState extends Base {
+  outlet: string; outlets: { id: string; name: string }[]; week: string[]; stations: Record<string, { name: string; time: string }>; shifts: Shift[]; days: Record<string, Day>; people: Person[]; covers: Cover[]
+  advances: { id: string; person: string; amount: number; at: number }[]; notes: { id: string; person: string; text: string; at: number }[]; calls: Call[]; pay: Pay[]
+  month: { id: string; name: string; approved: Record<string, { by: string; at: number; total: number }> }; stats: Stats[]; limits: Limits; matrix: { id: string; what: string; roles: Role[] }[]; roles: Record<Role, string>; may_add: Role[]
+  log: { id: number; at: number; who: string; what: string; ok: boolean }[]
 }
-export interface Swap { id: string; name: string; diff?: number }
-export interface OrderCard {
-  kind: 'order'; id: string; outlet: string; code: string; guest: string; channel: string; at: number; state: 'new' | 'cancelled' | 'cooking' | 'served'; level: number
-  lines: { name: string; n: number; bad: boolean }[]; open: boolean; since: number | null; resolved: string | null; by?: string; self: boolean; can: boolean
-  total?: number; bad?: string; swaps?: Swap[]; keep?: boolean
-}
-export interface TaskCard { kind: 'task'; id: string; outlet: string; app: string; want: boolean; dishes: string[]; at: number; late: boolean; remind: number }
-export interface DraftCard { kind: 'draft'; id: string; outlet: string; supplier: string; total: number; state: 'open' | 'approved' | 'dropped'; by?: string; at: number; lines: { name: string; qty: string; cost: number }[]; text: string; over: boolean; limit: number }
-export interface CheckCard { kind: 'check'; id: string; outlet: string; name: string; by?: string; at: number }
-export type Todo = OrderCard | TaskCard | DraftCard | CheckCard
-
-export interface Money { kept: number; kept_n: number; lost: number; lost_n: number; risk: number; risk_n: number }
-export interface RanOut extends Money { item: string; at: number; back: number | null; dishes: string[]; asked: number; asked_for: { name: string; n: number }[] }
-export interface Tonight extends Money { outlet: string; name: string; asked: number; ran_out: RanOut[]; finished_now: string[]; off_seconds: number | null; bookings: { n: number; p: number } }
-
-export type ChatCard =
-  | { kind: 'ask'; options: { id: string | number; label: string }[]; open: boolean }
-  | { kind: 'rule'; id: string; text: string; state: 'open' | 'on' | 'off' | string }
-export interface Message { id: number; me: boolean; text: string; at: number; card: ChatCard | null }
-export interface Member { id: string; name: string; role: Role; role_name: string; outlet: string; can: boolean }
-export interface Booking { id: string; name: string; phone: string; party: number; table: string | null; when: string | null; call: boolean; note: string | null }
-
-export interface State {
-  rev: number; now: number; restaurant: string; me: { id: string; name: string; role: Role; role_name: string; lang: Lang; outlet: string | null }
-  outlet: string; outlets: { id: string; name: string }[]; can: string[]; langs: Record<Lang, string>; courses: string[]
-  todo: Todo[]; stops: Stop[]; menu: Record<string, Dish[]>; chat: Message[]
-  orders?: OrderCard[]; public?: string; bookings?: Booking[]; tonight?: Tonight[]; slip?: string; sent?: DraftCard[]
-  team?: Member[]; matrix?: { what: string; roles: Role[] }[]; roles?: Record<Role, string>; may_add?: Role[]
-  log?: { id: number; at: number; who: string; what: string; ok: boolean; outlet: string | null }[]
-  rules?: { low_off: number; remind_min: number; alert_min: number; spend_limit: number }; swaps?: { dish: string; to: string }[]
-}
-
-export interface DemoPerson { key: string; name: string; role: Role; role_name: string; outlet: string; token: string }
-export interface Demo { people: DemoPerson[]; public: string; order: string }
-
-export interface PublicMenu { restaurant: string; outlet: string; outlets: { id: string; name: string }[]; courses: string[]; items: (Dish & { price: number })[] }
-export interface Tracked {
-  restaurant: string; outlet: string; outlet_name: string; r: string; code: string; guest: string; table: boolean; at: number; state: 'new' | 'cancelled'
-  lines: { id: string; name: string; veg: boolean; n: number; price: number; bad: boolean }[]; total: number; was: number | null; open: boolean; resolved: string | null; mine: boolean; resolved_at: number | null
-  bad?: { id: string; name: string; n: number; price: number; veg: boolean }; swaps?: { id: string; name: string; veg: boolean; price: number; diff: number }[]; keep?: boolean
-}
+export type State = CrewState | LeadState
+export interface DemoPerson { key: string; name: string; role: Role; role_name: string; outlet: string; lang: string; token: string }
+export interface Demo { people: DemoPerson[] }
