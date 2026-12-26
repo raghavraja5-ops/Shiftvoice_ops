@@ -60,6 +60,7 @@ export class LiveCall {
       case 'ready': this.rate = m.rate ?? 24000; this.put({ phase: 'thinking', readers: m.readers ?? [] }); break
       case 'you': this.put(m.final ? { hearing: '', lines: [...lines, { who: 'them', text: m.text! }] } : { hearing: m.text! }); break
       case 'think': this.turn = m.turn!; this.generating = true; this.began = this.queued = 0; this.volume(1); this.put({ phase: 'thinking', error: null }); break
+      case 'ack': this.put({ phase: 'speaking', hearing: m.text || '' }); break
       case 'bot': {
         const last = lines.at(-1)
         this.put({ lines: last?.who === 'bot' && this.fresh === this.turn ? [...lines.slice(0, -1), { ...last, text: last.text + m.text }] : [...lines, { who: 'bot', text: m.text! }] })

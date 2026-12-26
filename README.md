@@ -8,7 +8,15 @@
 
 One voice note updates the kitchen, one diner call rescues the table, and the owner hears tonight’s brief before the rush is over.
 
-Brand: **Spice Courtyard, Indiranagar and Koramangala** (100% fictional). Dummy POS and kitchen data only. Front-of-House and Kitchen Ops demo.
+ShiftVoice OS is one multi-outlet voice platform. The sample outlets are **Erode Mess**, **Delhi Dhaba**, and **Spice Courtyard** (Indiranagar and Koramangala). All three are 100% fictional, with dummy POS and kitchen data only.
+
+## Routes
+
+| Path | What opens |
+| --- | --- |
+| `/` | Redirects to `/shift-cover`, the unified Shift Cover, Kitchen, Deliveries, and Handover console |
+| `/shift-cover` | Unified light-mode console for the sample restaurants |
+| `/console` | Full multi-outlet ops board |
 
 ## 8 Live Sarvam AI Products
 
@@ -60,9 +68,9 @@ Language catalog: [`GET /api/languages`](https://shiftvoice-os.apps.grok.bot/api
 
 | Metric | Result |
 | --- | --- |
-| Streaming TTFA | `1229 ms` |
+| Streaming TTFA | First sentence streams as soon as it is ready. A cached language-matched acknowledgement starts the live turn without an extra Bulbul call. |
 | Guardrail violations | `0` |
-| Pytest | `186/186` passing |
+| Pytest | `191/191` passing |
 | Live Telegram webhook | `@shiftvoice_ops_bot` |
 
 ## The 90-second domino
@@ -150,7 +158,9 @@ Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an a
 | POST | `/api/prism-triage` | Sarvam Prism decision triage for a floor note. Requires Judge Mode passcode. |
 | POST | `/api/voice-agent/shift-cover` | Shift Cover Auto-Caller. Requires Judge Mode passcode. |
 | GET | `/api/voice-agent/payroll.csv` | Export Payroll CSV. Requires Judge Mode passcode. |
-| GET | `/shift-cover` | Light-mode Shift Cover console |
+| GET | `/` | Redirects to the unified Shift Cover console |
+| GET | `/console` | Full multi-outlet ops board |
+| GET | `/shift-cover` | Unified Shift Cover, Kitchen, Deliveries, and Handover console |
 | POST | `/api/dictate/handover` | Dictate Shift Handover. Live mode requires Judge Mode passcode. Sandbox replay stays open. |
 | GET | `/api/live` | Live Shift Cover voice socket. Requires Judge Mode passcode. |
 | POST | `/api/reset` | Admin reload of seed data. Requires Judge Mode passcode. |
@@ -166,5 +176,6 @@ Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an a
 - `shiftvoice/sarvam.py`: Sarvam client, including Prism Decisions API
 - `shiftvoice/shift_cover.py`: Shift Cover Auto-Caller and owner-limit guardrails
 - `shiftvoice/dictate.py`: Dictate Shift Handover
-- `bot/` and `web/`: light-mode Shift Cover console served at `/shift-cover`
-- `shiftvoice/static/index.html`: voice-first causality board
+- `bot/` and `web/`: unified Shift Cover console served at `/` and `/shift-cover`
+- `shiftvoice/static/index.html`: full ops board served at `/console`
+- `bot/static/ack/`: cached acknowledgement clips for live voice turns

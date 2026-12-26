@@ -33,6 +33,7 @@ import persist  # noqa: E402
 import policy  # noqa: E402
 import sarvam  # noqa: E402
 import dictate  # noqa: E402
+import voice_ack  # noqa: E402
 import shift_cover  # noqa: E402
 import state  # noqa: E402
 import stockin  # noqa: E402
@@ -219,7 +220,7 @@ def _telegram_delivery(text):
 def api_catalog():
     return {
         "name": "ShiftVoice OS",
-        "brand": "Spice Courtyard — Indiranagar & Koramangala",
+        "brand": "ShiftVoice OS",
         "mode": "live" if demo.live_mode() else "demo",
         "endpoints": [
             {"method": "GET", "path": "/api/health", "about": "Liveness, Sarvam mode, Telegram status, model names"},
@@ -469,7 +470,12 @@ def api_state():
 def api_health():
     return _json({
         "ok": True,
-        "brand": "Spice Courtyard",
+        "brand": "ShiftVoice OS",
+        "platform": "ShiftVoice OS",
+        "sample_outlets": ["Erode Mess", "Delhi Dhaba", "Spice Courtyard"],
+        "routes": {"/": "/shift-cover", "/console": "Full multi-outlet ops board"},
+        "live_ttfa_ms": voice_ack.latest_ttfa_ms(),
+        "ack_cached": True,
         "mode": "live" if demo.live_mode() else "demo",
         "sarvam_key_present": demo.live_mode(),
         "telegram": {**telegram_bot.status, **telegram_bot.allowlist_status(),

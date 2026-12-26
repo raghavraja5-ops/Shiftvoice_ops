@@ -46,7 +46,7 @@ export function AccountMenu({ wide, leave, label = 'Language', out = 'Switch per
       <Menu.Portal><Menu.Positioner sideOffset={6} align={wide ? 'start' : 'end'} className="z-50"><Menu.Popup className={popup}>
         <Menu.Group><Menu.GroupLabel className="px-3 pt-2 pb-1 text-xs font-medium text-ink-2">{label}</Menu.GroupLabel>
           <Options value={d.me.lang} options={(Object.keys(d.langs) as Lang[]).map(id => ({ id, name: d.langs[id] }))} onChange={lang => void s.post('lang', { lang }).catch(e => notify(e.message))} /></Menu.Group>
-        {!FRAME && <><Menu.Separator className="mx-3 my-1 h-px bg-line" />{!ALONE && <Menu.Item className={item} onClick={() => location.assign('/')}>Back to Full ShiftVoice OS</Menu.Item>}<Menu.Item className={item} onClick={leave}>{out}</Menu.Item></>}
+        {!FRAME && <><Menu.Separator className="mx-3 my-1 h-px bg-line" />{!ALONE && <Menu.Item className={item} onClick={() => location.assign('/console')}>Back to Full ShiftVoice OS</Menu.Item>}<Menu.Item className={item} onClick={leave}>{out}</Menu.Item></>}
       </Menu.Popup></Menu.Positioner></Menu.Portal>
     </Menu.Root>
   )

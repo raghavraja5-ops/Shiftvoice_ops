@@ -1,14 +1,21 @@
 """One live call: the browser on one side, Sarvam on the other, the agent in between."""
 import json
+import os
 import queue
 import re
 import struct
+import sys
 import threading
 import time
 
 import simple_websocket
 
 from . import engine, speech
+
+_SHIFT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shiftvoice")
+if _SHIFT not in sys.path:
+    sys.path.append(_SHIFT)
+import voice_ack  # noqa: E402
 from .agent import Agent
 from .speech import words
 
@@ -193,6 +200,14 @@ class Live:
                 self.thinking = False
                 self.send(t="err", text="That didn't go through. Please say it again.")
 
+    def acknowledge(self, turn, lang, at):
+        """Play the cached language-matched cue at once. This does not call Bulbul."""
+        cue = voice_ack.clip(lang or self.a.lang or self.p["lang"])
+        self.send(t="ack", turn=turn, text=cue["text"], language=cue["language"], cached=True)
+        self.audio(turn, cue["pcm"])
+        if at:
+            voice_ack.note_ttfa(max(0, int((time.time() - at) * 1000)))
+
     def answer(self, text, lang, note, press, at, other=None):
         self.settled()
         self.turn += 1
@@ -200,6 +215,7 @@ class Live:
         self.saying, self.sent, self.until, self.t_final = "", 0.0, 0.0, at
         turn, stop = self.turn, self.stop
         self.send(t="think", turn=turn)
+        self.acknowledge(turn, lang, at)
         if text:
             self.a.hears(text, lang, other)
             self.log("them", text, lang)

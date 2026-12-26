@@ -14,6 +14,7 @@ import corrections
 import demo
 import sarvam
 import state
+import voice_ack
 from normalize import normalize_transcript
 
 PEAK_SLOTS = ("19:30", "20:00", "20:30", "21:00")
@@ -997,6 +998,21 @@ def iter_turn(audio=None, filename="call.webm", content_type="audio/webm", trans
     if demo.live_mode() and not _cancelled(session_id):
         stream_thread = threading.Thread(target=collect_stream, daemon=True, name="loop2-phrase")
         stream_thread.start()
+
+    cue = voice_ack.clip(lang)
+    ttfa_ms = int((time.perf_counter() - t0) * 1000)
+    voice_ack.note_ttfa(ttfa_ms)
+    yield {
+        "event": "ack",
+        "session_id": session_id,
+        "text": cue["text"],
+        "language": cue["language"],
+        "audio_base64": __import__("base64").b64encode(cue["wav"]).decode(),
+        "audio_mime": "audio/wav",
+        "cached": True,
+        "live_tts": False,
+        "ttfa_ms": ttfa_ms,
+    }
 
     first = emit_sentence(opener, 0) if opener else None
     if first:

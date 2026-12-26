@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ShiftVoice OS · Spice Courtyard</title>
+<title>ShiftVoice OS</title>
 <meta property="og:title" content="ShiftVoice OS">
 <meta property="og:image" content="/og.jpg">
 <meta property="og:image:type" content="image/jpeg">
@@ -73,7 +73,7 @@
 <header>
   <div>
     <h1>Shift<span>Voice</span> OS</h1>
-    <div class="sub">Spice Courtyard, Indiranagar and Koramangala (fictional) · Live Kitchen and Floor Ops · dummy POS data</div>
+    <div class="sub">ShiftVoice OS · sample outlets Erode Mess, Delhi Dhaba, and Spice Courtyard · fictional demo data</div>
   </div>
   <div>
     <button id="judge">Judge 60-Second Guided Mode</button>
@@ -465,7 +465,7 @@ async function streamLoop2(body) {
       if (!line) continue;
       const event = JSON.parse(line.slice(5).trim());
       if (event.event === "decision" && event.session_id) loop2Session = event.session_id;
-      if (event.event === "audio") enqueue(event);
+      if (event.event === "ack" || event.event === "audio") enqueue(event);
       if (event.event === "done") done = event;
     }
   }
@@ -565,7 +565,7 @@ async function streamLoop2Blob(blob) {
       if (!line) continue;
       const event = JSON.parse(line.slice(5).trim());
       if (event.event === "decision" && event.session_id) loop2Session = event.session_id;
-      if (event.event === "audio") enqueue(event);
+      if (event.event === "ack" || event.event === "audio") enqueue(event);
       if (event.event === "done") done = event;
     }
   }
