@@ -53,6 +53,33 @@ class LatencyBrandTests(unittest.TestCase):
         self.assertFalse(english["live_tts"])
         self.assertIs(voice_ack.clip("ta-IN"), tamil)
 
+    def call(self, wait):
+        """One live turn with a reply that takes this long to start. Returns what was sent to the phone, in order."""
+        import threading
+        sent, x = [], live.Live.__new__(live.Live)
+        x.air, x.stop, x.turn, x.sent, x.until, x.t_final, x.thinking, x.over = threading.RLock(), threading.Event(), 0, 0.0, 0.0, None, False, False
+        x.out, x.hold, x.saying, x.due, x.spoken, x.left, x.p, x.call = threading.Lock(), [], "", "", "", 0.0, {"lang": "ta-IN"}, {"id": "c"}
+        x.waits, x.quiet = [], 0.0
+        x.ws = type("W", (), {"send": lambda _, d: sent.append("audio" if isinstance(d, bytes) else __import__("json").loads(d)["t"])})()
+        x.log = lambda *a: None
+
+        def think(*_):
+            time.sleep(wait)
+            yield "say", "Okay."
+
+        x.a = type("A", (), {"lang": "ta-IN", "staged": None, "bye": False, "hears": lambda *a: None, "settle": lambda *a: True, "note": lambda *a: None, "think": think, "replied": lambda *a: None})()
+        x.mouth = type("M", (), {"say": lambda _, turn, piece, lang: x.audio(turn, b"\0\0" * 2400) or True, "busy": lambda _: False})()
+        return x, sent
+
+    def test_the_waiting_cue_plays_only_when_a_reply_is_slow(self):
+        with patch.object(live, "SLOW", 0.1):
+            for wait, text, cues in ((0.0, "Okay", 0), (0.35, "Okay", 1), (0.35, "", 0)):
+                x, sent = self.call(wait)
+                x.answer(text, "ta-IN", None if text else "Say hello.", False, time.time())
+                time.sleep(0.2)
+                self.assertEqual(sent.count("ack"), cues, (wait, text))
+                self.assertEqual(sent.count("audio"), 1 + cues)
+
     def test_sentence_split_releases_the_first_spoken_piece(self):
         piece, rest = live.split("One moment. The shift is covered.", True)
         self.assertEqual(piece.strip(), "One moment.")
