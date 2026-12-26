@@ -1,5 +1,7 @@
 """SQLite storage. Every row belongs to one restaurant (ws) and every query names it."""
+import base64
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -7,7 +9,24 @@ import sqlite3
 import threading
 import time
 
-PATH = os.environ.get("BOT_DB", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "shifts.db"))
+def _default_db():
+    """Use the repo data folder when it is writable. Published hosts are read-only except /tmp."""
+    preferred = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "shifts.db")
+    folder = os.path.dirname(preferred)
+    try:
+        os.makedirs(folder, exist_ok=True)
+        probe = os.path.join(folder, ".write-check")
+        with open(probe, "w", encoding="utf-8") as handle:
+            handle.write("ok")
+        os.remove(probe)
+        return preferred
+    except OSError:
+        fallback = os.path.join("/tmp", "shiftvoice-bot")
+        os.makedirs(fallback, exist_ok=True)
+        return os.path.join(fallback, "shifts.db")
+
+
+PATH = os.environ.get("BOT_DB") or _default_db()
 LOCK = threading.RLock()
 
 SCHEMA = """
@@ -128,8 +147,78 @@ def hashed(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+_SESSION_SECRET = None
+
+
+def _session_secret():
+    """Sign demo sessions with a runtime secret. Never fall back to a value written in the source."""
+    global _SESSION_SECRET
+    if _SESSION_SECRET:
+        return _SESSION_SECRET
+    env = (os.environ.get("SESSION_SECRET") or "").strip()
+    if env:
+        _SESSION_SECRET = env.encode("utf-8")
+        return _SESSION_SECRET
+    _SESSION_SECRET = _load_or_create_session_secret().encode("utf-8")
+    return _SESSION_SECRET
+
+
+def _load_or_create_session_secret():
+    url = (os.environ.get("DATABASE_URL") or "").strip()
+    if url:
+        import psycopg
+        with psycopg.connect(url) as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS shiftvoice_app_secret (id integer PRIMARY KEY, value text NOT NULL)"
+            )
+            row = conn.execute("SELECT value FROM shiftvoice_app_secret WHERE id = 1").fetchone()
+            if row and row[0]:
+                conn.commit()
+                return row[0]
+            value = secrets.token_urlsafe(48)
+            conn.execute(
+                "INSERT INTO shiftvoice_app_secret (id, value) VALUES (1, %s) ON CONFLICT (id) DO NOTHING",
+                (value,),
+            )
+            conn.commit()
+            row = conn.execute("SELECT value FROM shiftvoice_app_secret WHERE id = 1").fetchone()
+            return row[0]
+    return secrets.token_urlsafe(48)
+
+
+def _sign_session(payload):
+    raw = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()).decode().rstrip("=")
+    sig = hmac.new(_session_secret(), raw.encode(), hashlib.sha256).hexdigest()
+    return f"d1.{raw}.{sig}"
+
+
+def _read_session(token):
+    if not token or not token.startswith("d1.") or token.count(".") != 2:
+        return None
+    _, raw, sig = token.split(".", 2)
+    expect = hmac.new(_session_secret(), raw.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expect):
+        return None
+    pad = "=" * (-len(raw) % 4)
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(raw + pad))
+    except Exception:
+        return None
+    if not isinstance(payload, dict) or int(payload.get("exp") or 0) < time.time():
+        return None
+    return payload
+
+
 def new_session(person):
-    token = secrets.token_urlsafe(32)
+    place = (db().one("select place from ws where id=?", person["ws"]) or {}).get("place") or ""
+    key = person["id"].split(".")[-1]
+    token = _sign_session({
+        "ws": person["ws"],
+        "key": key,
+        "place": place,
+        "nonce": secrets.token_urlsafe(8),
+        "exp": int(time.time()) + 7 * 86400,
+    })
     db().put("sessions", token=hashed(token), person=person["id"], ws=person["ws"], created=time.time())
     return token
 
@@ -137,7 +226,26 @@ def new_session(person):
 def who(token):
     if not token:
         return None
-    return db().one("select p.* from sessions s join people p on p.id=s.person and p.ws=s.ws where s.token=? and p.active=1", hashed(token))
+    found = db().one("select p.* from sessions s join people p on p.id=s.person and p.ws=s.ws where s.token=? and p.active=1", hashed(token))
+    if found:
+        return found
+    payload = _read_session(token)
+    if not payload:
+        return None
+    ws, key, place = payload.get("ws"), payload.get("key"), payload.get("place")
+    if not ws or not key or place not in ("erode", "dhaba"):
+        return None
+    if not db().one("select id from ws where id=?", ws):
+        from .engine import create_demo
+        create_demo(place, ws=ws)
+    person = db().one("select * from people where id=? and ws=? and active=1", f"{ws}.{key}", ws)
+    if not person:
+        return None
+    try:
+        db().put("sessions", token=hashed(token), person=person["id"], ws=ws, created=time.time())
+    except Exception:
+        pass
+    return person
 
 
 def bump(ws):

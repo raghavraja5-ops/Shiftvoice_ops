@@ -62,7 +62,7 @@ Language catalog: [`GET /api/languages`](https://shiftvoice-os.apps.grok.bot/api
 | --- | --- |
 | Streaming TTFA | `1229 ms` |
 | Guardrail violations | `0` |
-| Pytest | `63/63` passing |
+| Pytest | `186/186` passing |
 | Live Telegram webhook | `@shiftvoice_ops_bot` |
 
 ## The 90-second domino

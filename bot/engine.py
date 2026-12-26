@@ -122,8 +122,10 @@ def log(ws, outlet, p, what, ok=True):
 
 # ---------- the sample restaurant ----------
 
-def create_demo(which="erode"):
-    ws, at = new_id(), PLACES[which]
+def create_demo(which="erode", ws=None):
+    ws, at = ws or new_id(), PLACES[which]
+    if db().one("select id from ws where id=?", ws):
+        return ws
     with db().tx():
         db().put("ws", id=ws, place=which, created=time.time(), seen=time.time(), rules=json.dumps({"quiet": False}), checked="{}")  # a sample can be tried at any hour
         for k, name, role, outlet, lang, pay, skills, _ in at.people:

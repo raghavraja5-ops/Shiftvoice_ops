@@ -30,7 +30,7 @@ ALONE = True  # False when the app is a part of the bigger site
 
 
 def _ops_unlocked():
-    if os.environ.get("BOT_OPEN") == "1":  # our own demo address, where the daily caps limit what voice can cost
+    if os.environ.get("BOT_OPEN") == "1":
         return True
     if not auth.configured():
         return False
@@ -115,7 +115,10 @@ def _headers(r):
 
 
 def me():
-    p = who((request.headers.get("Authorization") or "").removeprefix("Bearer ").strip())
+    token = (request.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+    if not token:
+        token = (request.cookies.get("shiftcover_session") or "").strip()
+    p = who(token)
     if not p:
         raise Bad("Please sign in again.", 401)
     request.person = p
@@ -150,7 +153,11 @@ def demo():
         raise Bad("I don't know that restaurant.")
     ws = engine.create_demo(which)
     ppl = db().rows("select * from people where ws=? order by rowid", ws)
-    return jsonify(place=which, name=PLACES[which].name, star=PLACES[which].star, people=[{**card(p), "token": new_session(p)} for p in ppl])
+    people = [{**card(p), "token": new_session(p)} for p in ppl]
+    response = jsonify(place=which, name=PLACES[which].name, star=PLACES[which].star, people=people)
+    lead = next((p for p in people if p["role"] in ("owner", "manager")), people[0])
+    response.set_cookie("shiftcover_session", lead["token"], httponly=True, samesite="Lax", secure=request.is_secure, path="/")
+    return response
 
 
 def card(p):

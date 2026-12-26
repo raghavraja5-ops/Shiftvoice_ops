@@ -98,8 +98,24 @@ class LightCoverTests(unittest.TestCase):
         self.assertEqual(unlocked.status_code, 200, unlocked.get_json())
         self.assertTrue(unlocked.get_json()["notes"])
 
+    def test_demo_session_survives_a_fresh_worker_database(self):
+        demo = self.client.post("/shift-cover/api/demo", json={"place": "erode"})
+        self.assertEqual(demo.status_code, 200, demo.get_data(as_text=True))
+        body = demo.get_json()
+        lead = next(person for person in body["people"] if person["role"] in ("owner", "manager"))
+        import bot.store as store
+        fresh = tempfile.NamedTemporaryFile(prefix="shiftvoice-worker-", suffix=".db", delete=False).name
+        store.reset(fresh)
+        ringing = self.client.get(
+            "/shift-cover/api/ringing",
+            headers={"Authorization": "Bearer " + lead["token"]},
+        )
+        self.assertEqual(ringing.status_code, 200, ringing.get_data(as_text=True))
+        self.assertIn("people", ringing.get_json())
+
     def test_sandbox_dictate_replay_needs_no_passcode(self):
-        response = self.client.post("/api/dictate/handover", json={"sandbox": True})
+        before = state.rows("SELECT value FROM meta WHERE key='handover_log'")
+        response = self.client.post("/api/dictate/handover?sandbox=1", json={})
         self.assertEqual(response.status_code, 200, response.get_json())
         body = response.get_json()
         self.assertTrue(body["sandbox"])
@@ -107,6 +123,14 @@ class LightCoverTests(unittest.TestCase):
         self.assertIn("Murugan", body["transcript"])
         self.assertGreaterEqual(len(body["notes"]), 3)
         self.assertTrue(body["log"])
+        self.client.post("/api/dictate/handover?sandbox=1", json={})
+        after = state.rows("SELECT value FROM meta WHERE key='handover_log'")
+        self.assertEqual(before, after)
+        waitlist = self.client.get("/api/state").get_json().get("waitlist") or []
+        self.assertTrue(all("phone_fictional" not in row for row in waitlist))
+        saved = self.client.post("/api/dictate/handover?sandbox=1", json={}, headers=AUTH)
+        self.assertEqual(saved.status_code, 200, saved.get_json())
+        self.assertTrue(state.rows("SELECT value FROM meta WHERE key='handover_log'"))
 
 
 if __name__ == "__main__":

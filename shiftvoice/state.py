@@ -368,7 +368,7 @@ def snapshot():
         "variance_alerts": rows("SELECT * FROM variance_alerts ORDER BY alert_id"),
         "restock_drafts": rows("SELECT d.*, s.name AS supplier_name, s.contact_person FROM restock_drafts d LEFT JOIN suppliers s ON s.supplier_id=d.supplier_id ORDER BY d.created_at"),
         "reservations": rows("SELECT * FROM reservations"),
-        "waitlist": rows("SELECT * FROM waitlist"),
+        "waitlist": [_public_waitlist(row) for row in rows("SELECT * FROM waitlist")],
         "waitlist_drafts": rows("SELECT * FROM waitlist_drafts ORDER BY id DESC"),
         "escalations": rows("SELECT * FROM escalations ORDER BY created_at DESC"),
         "policy_audit": [_public_causality(row) for row in rows("SELECT * FROM policy_audit ORDER BY id DESC LIMIT 20")],
@@ -420,6 +420,12 @@ def _scrub_detail(detail):
     if isinstance(detail, list):
         return [_scrub_detail(item) for item in detail]
     return detail
+
+
+def _public_waitlist(row):
+    item = dict(row)
+    item.pop("phone_fictional", None)
+    return item
 
 
 def _public_event(row):

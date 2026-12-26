@@ -66,15 +66,18 @@ RATE_LIMITS = {
     "reset": 10,
     "ping": 10,
     "unlock": 8,
+    "read": 120,
 }
 # Shared across callers and published instances so one flood cannot spend the live voice key.
 GLOBAL_RATE_LIMITS = {
     "loop": 120,
     "paid": 12,
+    "read": 240,
 }
 GLOBAL_HOUR_LIMITS = {
     "loop": 400,
     "paid": 40,
+    "read": 2000,
 }
 
 
@@ -189,6 +192,12 @@ def _judge_gate(bucket="loop"):
     if denied:
         return denied
     if not _rate_ok(bucket) or not _global_rate_ok(bucket):
+        return _json({"error": "rate limit exceeded"}, 429)
+    return None
+
+
+def _read_gate():
+    if not _rate_ok("read") or not _global_rate_ok("read"):
         return _json({"error": "rate limit exceeded"}, 429)
     return None
 
@@ -377,10 +386,16 @@ def api_live_gate():
 def api_dictate_handover():
     try:
         fields, files = _payload()
-        sandbox = str(fields.get("sandbox") or "").lower() in ("1", "true", "yes")
+        sandbox = str(fields.get("sandbox") or request.args.get("sandbox") or "").lower() in ("1", "true", "yes")
         if sandbox:
-            result = dictate.sandbox_replay()
-            _save_state()
+            unlocked = _ops_unlocked()
+            if not unlocked:
+                denied = _read_gate()
+                if denied:
+                    return denied
+            result = dictate.sandbox_replay(persist=unlocked)
+            if unlocked:
+                _save_state()
             return _json(result)
         denied = _judge_gate("loop")
         if denied:
@@ -416,6 +431,17 @@ def api_dictate_handover():
         return _json({"error": "internal error"}, 500)
 
 
+@app.get("/icon-192.png")
+@app.get("/icon-512.png")
+@app.get("/icon-maskable.png")
+@app.get("/icon-180.png")
+@app.get("/icon.svg")
+def shift_cover_root_icon():
+    name = request.path.lstrip("/")
+    served = _shift_cover_file(name)
+    return served or _json({"error": "not found"}, 404)
+
+
 @app.get("/og.jpg")
 def og_image():
     path = os.path.join(STATIC_DIR, "og.jpg")
@@ -428,6 +454,9 @@ def og_image():
 
 @app.get("/api/state")
 def api_state():
+    denied = _read_gate()
+    if denied:
+        return denied
     return _json(state.snapshot())
 
 
@@ -464,6 +493,9 @@ def api_docs():
 
 @app.get("/api/pos")
 def api_pos():
+    denied = _read_gate()
+    if denied:
+        return denied
     return _json({"lines": state.rows("SELECT * FROM mock_pos_sales"),
                   "recent_feed": state.rows("SELECT * FROM pos_feed ORDER BY seq DESC LIMIT 20")})
 

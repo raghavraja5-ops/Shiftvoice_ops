@@ -36,18 +36,26 @@ def _save_log(rows):
         conn.commit()
 
 
-def sandbox_replay():
-    log = _load_log()
-    entry = {
-        "transcript": SANDBOX_TRANSCRIPT,
-        "notes": list(SANDBOX_NOTES),
-        "language": "en-IN",
+def sandbox_replay(persist=False):
+    payload = {
         "sandbox": True,
         "live": False,
+        "transcript": SANDBOX_TRANSCRIPT,
+        "notes": list(SANDBOX_NOTES),
+        "log": [SANDBOX_TRANSCRIPT],
     }
-    log.insert(0, entry)
-    _save_log(log[:20])
-    return {"sandbox": True, "live": False, "transcript": SANDBOX_TRANSCRIPT, "notes": list(SANDBOX_NOTES), "log": [SANDBOX_TRANSCRIPT]}
+    if persist:
+        log = _load_log()
+        log.insert(0, {
+            "transcript": SANDBOX_TRANSCRIPT,
+            "notes": list(SANDBOX_NOTES),
+            "language": "en-IN",
+            "sandbox": True,
+            "live": False,
+        })
+        _save_log(log[:20])
+        payload["log"] = [row["transcript"] for row in log[:8]]
+    return payload
 
 
 def live_handover(audio=None, filename="handover.webm", content_type="audio/webm", transcript=None, language=None):
