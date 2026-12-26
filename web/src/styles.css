@@ -1,0 +1,131 @@
+@import "tailwindcss";
+
+@font-face { font-family: "Lexend Deca"; font-weight: 100 900; font-display: swap; src: url("@fontsource-variable/lexend-deca/files/lexend-deca-latin-wght-normal.woff2") format("woff2"); unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215; }
+@font-face { font-family: "Lexend Deca"; font-weight: 100 900; font-display: swap; src: url("./fonts/lexend-deca-rupee.woff2") format("woff2"); unicode-range: U+20B9; }
+/* Same widths as Lexend, so nothing moves when it arrives. */
+@font-face { font-family: "Lexend Stand-in"; src: local("Arial"), local("Liberation Sans"); size-adjust: 110%; ascent-override: 90.9%; descent-override: 22.7%; line-gap-override: 0%; }
+@font-face { font-family: "Anek"; font-weight: 100 800; font-display: swap; src: url("@fontsource-variable/anek-devanagari/files/anek-devanagari-devanagari-wght-normal.woff2") format("woff2"); unicode-range: U+900-97F, U+1CD0-1CF9, U+200C-200D, U+25CC, U+A830-A839, U+A8E0-A8FF; }
+@font-face { font-family: "Anek"; font-weight: 100 800; font-display: swap; src: url("@fontsource-variable/anek-tamil/files/anek-tamil-tamil-wght-normal.woff2") format("woff2"); unicode-range: U+964-965, U+B82-BFA; }
+@font-face { font-family: "Anek"; font-weight: 100 800; font-display: swap; src: url("@fontsource-variable/anek-kannada/files/anek-kannada-kannada-wght-normal.woff2") format("woff2"); unicode-range: U+C80-CF3; }
+@font-face { font-family: "Anek"; font-weight: 100 800; font-display: swap; src: url("@fontsource-variable/anek-telugu/files/anek-telugu-telugu-wght-normal.woff2") format("woff2"); unicode-range: U+C00-C7F; }
+
+/*
+ * Flat: colour and hairlines separate things, never shadows.
+ * Corners   lg 8 inside things, xl 12 controls, 2xl 16 surfaces.
+ * Heights   40 small control, 48 control, 56 anything that starts a call, 64 list row.
+ * Colour    a shift is always a block in its station's colour; tags use the four status colours.
+ */
+@theme inline {
+  --shadow-*: initial;
+  --breakpoint-lg: 60rem;
+  --font-sans: "Lexend Deca", "Anek", "Lexend Stand-in", system-ui, sans-serif;
+  --color-canvas: #ffffff;
+  --color-soft: #f4f6f8;
+  --color-ink: #071a31;
+  --color-ink-hover: #1b3150;
+  --color-ink-2: #55626f;
+  --color-line: #e2e6ea;
+  --color-well: #edf0f3;
+  --color-well-2: #dfe4e9;
+  --color-focus: #2472e8;
+  --color-kitchen: #cde1ff;
+  --color-counter: #ded3ff;
+  --color-service: #bfeee4;
+  --color-cleaning: #eadfc8;
+  --color-good: #d5f2dd;
+  --color-good-ink: #0b5133;
+  --color-wait: #ffe7b0;
+  --color-wait-ink: #5c3d00;
+  --color-bad: #b42318;
+  --color-bad-soft: #fde8e5;
+  --color-go: #12734f;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.25rem;
+  --text-3xl: 2.5rem;
+  --text-3xl--line-height: 2.75rem;
+  --text-4xl: 4rem;
+  --text-4xl--line-height: 4rem;
+  --text-5xl: 6.5rem;
+  --text-5xl--line-height: 6rem;
+}
+
+@layer base {
+  /* What the phone's own edges take up. Inside the demo's drawn devices there are no real edges, so they're set here. */
+  :root { color-scheme: light; --top: env(safe-area-inset-top, 0px); --bottom: env(safe-area-inset-bottom, 0px); }
+  :root[data-frame="phone"] { --top: 54px; --bottom: 22px; }
+  :root[data-frame="tablet"] { --top: 28px; --bottom: 14px; }
+  [data-frame] ::-webkit-scrollbar { display: none; }
+  [data-frame], [data-frame] * { scrollbar-width: none; }
+  * { -webkit-tap-highlight-color: transparent; border-color: var(--color-line); }
+  html { background: var(--color-canvas); overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+  body { background: var(--color-canvas); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+  #root { isolation: isolate; }
+  h1, h2, h3 { font-weight: 500; letter-spacing: -0.02em; text-wrap: balance; }
+  p { text-wrap: pretty; }
+  button, a, label, select { touch-action: manipulation; }
+  button { user-select: none; -webkit-user-select: none; cursor: pointer; }
+  button:disabled { cursor: default; }
+  input, select { font-size: 1rem; }
+  :focus { outline: none; }
+  :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+}
+
+/* Indian scripts reach further above and below the line, so their headings need more room at any size. */
+:is(:lang(hi), :lang(ta), :lang(te), :lang(kn)) :is(h1, h2, h3) { line-height: 1.4; letter-spacing: 0; }
+
+@utility figure { font-weight: 500; letter-spacing: -0.045em; }
+@utility press {
+  transition: scale 140ms var(--ease-out), background-color 140ms ease-out, color 140ms ease-out, opacity 140ms;
+  &:active:not(:disabled, [data-disabled]) { scale: 0.98; }
+}
+@utility press-row {
+  transition: background-color 140ms ease-out;
+  @media (hover: hover) { &:hover:not(:disabled) { background-color: var(--color-soft); } }
+  &:active:not(:disabled) { background-color: var(--color-well); }
+  &:focus-visible { outline-offset: -2px; }
+}
+@utility pb-safe { padding-bottom: max(1rem, var(--bottom)); }
+@utility pt-safe { padding-top: var(--top); }
+@utility no-bar { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+@utility enter {
+  transition: opacity 220ms var(--ease-out), translate 220ms var(--ease-out);
+  @starting-style { opacity: 0; translate: 0 6px; }
+}
+
+/* The intro's one moving part: a call plays out line by line, then the empty shift fills. Without motion, both are simply there. */
+@utility step { animation: step 320ms var(--ease-out) both; }
+@utility step-fill { animation: fill 600ms cubic-bezier(0.16, 1, 0.3, 1) 3000ms both; }
+@keyframes step { from { opacity: 0; transform: translateY(8px); } }
+@keyframes fill { from { opacity: 0; clip-path: inset(0 100% 0 0 round 1rem); } 1% { opacity: 1; } to { clip-path: inset(0 0 0 0 round 1rem); } }
+
+/* The mark, alive: its four bars follow the voice on the line. Whole pixels keep them sharp. */
+@utility voice {
+  --bar: 3px; --gap: 4px;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--gap);
+  & > i { width: var(--bar); border-radius: 9999px; background: currentColor; transform-origin: center; transform: scaleY(calc(1 + var(--level, 0) * var(--reach))); }
+  & > i:nth-child(1) { height: calc(var(--bar) * 2); --reach: 1.6; }
+  & > i:nth-child(2) { height: calc(var(--bar) * 6); --reach: 0.7; }
+  & > i:nth-child(3) { height: calc(var(--bar) * 4); --reach: 1.4; }
+  & > i:nth-child(4) { height: calc(var(--bar) * 2); --reach: 2; }
+}
+@utility bar-* { --bar: calc(--value(integer) * 1px); --gap: calc(--value(integer) * 1px); }
+@utility voice-think { & > i { animation: think 1.1s ease-in-out infinite; } & > i:nth-child(2) { animation-delay: 0.12s; } & > i:nth-child(3) { animation-delay: 0.24s; } & > i:nth-child(4) { animation-delay: 0.36s; } }
+@utility voice-ring { & > i { animation: ring 1.5s ease-in-out infinite; } & > i:nth-child(2) { animation-delay: 0.1s; } & > i:nth-child(3) { animation-delay: 0.2s; } & > i:nth-child(4) { animation-delay: 0.3s; } }
+@keyframes think { 50% { transform: scaleY(0.55); opacity: 0.45; } }
+@keyframes ring { 0%, 60%, 100% { transform: scaleY(1); } 30% { transform: scaleY(1.7); } }
+@keyframes placeholder { 50% { opacity: 0.5; } }
+@utility placeholder-bar { background: var(--color-well); border-radius: 0.5rem; animation: placeholder 1.6s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

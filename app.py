@@ -32,6 +32,7 @@ import loops  # noqa: E402
 import persist  # noqa: E402
 import policy  # noqa: E402
 import sarvam  # noqa: E402
+import dictate  # noqa: E402
 import shift_cover  # noqa: E402
 import state  # noqa: E402
 import stockin  # noqa: E402
@@ -287,6 +288,132 @@ def sandbox_js():
     with open(path, "rb") as f:
         data = f.read()
     return Response(data, mimetype="application/javascript; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+
+SHIFT_COVER_STATIC = os.path.join(HERE, "bot", "static")
+SHIFT_COVER_PAGES = {"demo", "intro", "schedule", "pay", "calls", "team", "limits"}
+
+
+def _shift_cover_file(name):
+    safe = os.path.normpath(name).lstrip("/")
+    if safe.startswith(".."):
+        return _json({"error": "not found"}, 404)
+    path = os.path.join(SHIFT_COVER_STATIC, safe)
+    if not os.path.isfile(path):
+        return None
+    with open(path, "rb") as f:
+        data = f.read()
+    ext = os.path.splitext(safe)[1].lower()
+    mime = {
+        ".html": "text/html; charset=utf-8",
+        ".js": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".svg": "image/svg+xml",
+        ".png": "image/png",
+        ".woff2": "font/woff2",
+        ".webmanifest": "application/manifest+json",
+        ".mp3": "audio/mpeg",
+    }.get(ext, "application/octet-stream")
+    return Response(data, mimetype=mime, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/shift-cover")
+@app.get("/shift-cover/")
+@app.get("/shift-cover/<path:name>")
+def shift_cover_page(name="index.html"):
+    if name.startswith("api/"):
+        return _json({"error": "not found"}, 404)
+    first = name.split("/")[0]
+    if name in ("", "index.html") or first in SHIFT_COVER_PAGES:
+        served = _shift_cover_file("index.html")
+    else:
+        served = _shift_cover_file(name)
+        if served is None and "." not in os.path.basename(name):
+            served = _shift_cover_file("index.html")
+    return served or _json({"error": "not found"}, 404)
+
+
+_BOT_STARTED = False
+
+
+def _forward_shift_cover_api(rest):
+    global _BOT_STARTED
+    from bot import server as bot_server
+    if not _BOT_STARTED:
+        bot_server.start()
+        _BOT_STARTED = True
+    environ = dict(request.environ)
+    environ["PATH_INFO"] = "/api/" + rest
+    captured = {}
+
+    def start_response(status, headers, exc_info=None):
+        captured["status"] = status
+        captured["headers"] = headers
+
+    body = b"".join(bot_server.app(environ, start_response))
+    status = int(str(captured.get("status") or "500").split()[0])
+    response = Response(body, status=status)
+    for key, value in captured.get("headers") or []:
+        if key.lower() != "content-length":
+            response.headers[key] = value
+    return response
+
+
+@app.route("/shift-cover/api/", defaults={"rest": ""}, methods=["GET", "POST"])
+@app.route("/shift-cover/api/<path:rest>", methods=["GET", "POST"])
+def shift_cover_api(rest):
+    return _forward_shift_cover_api(rest)
+
+
+@app.route("/api/live", methods=["GET", "POST"])
+def api_live_gate():
+    denied = _require_ops()
+    if denied:
+        return denied
+    return _json({"error": "live voice uses the Shift Cover websocket"}, 426)
+
+
+@app.post("/api/dictate/handover")
+def api_dictate_handover():
+    try:
+        fields, files = _payload()
+        sandbox = str(fields.get("sandbox") or "").lower() in ("1", "true", "yes")
+        if sandbox:
+            result = dictate.sandbox_replay()
+            _save_state()
+            return _json(result)
+        denied = _judge_gate("loop")
+        if denied:
+            return denied
+        audio = None
+        filename = "handover.webm"
+        content_type = "audio/webm"
+        if "audio" in files and files["audio"]["data"]:
+            uploaded = files["audio"]
+            if len(uploaded["data"]) > MAX_UPLOAD:
+                raise ValueError("upload too large")
+            ext, content_type = guess_audio(uploaded["filename"], uploaded["content_type"])
+            filename = "handover" + ext
+            audio = uploaded["data"]
+        gate = _paid_gate(bool(audio) or demo.live_mode())
+        if gate:
+            return gate
+        transcript = _clip(fields.get("transcript") or fields.get("text") or "")
+        result = dictate.live_handover(
+            audio=audio, filename=filename, content_type=content_type,
+            transcript=transcript or None, language=fields.get("language"),
+        )
+        _save_state()
+        return _json(result)
+    except demo.DemoModeError as e:
+        return _json({"error": str(e)}, 400)
+    except ValueError as e:
+        return _json({"error": str(e)}, 400)
+    except sarvam.SarvamError as e:
+        return _json({"error": str(e), "live": False}, 502)
+    except Exception:
+        traceback.print_exc()
+        return _json({"error": "internal error"}, 500)
 
 
 @app.get("/og.jpg")
