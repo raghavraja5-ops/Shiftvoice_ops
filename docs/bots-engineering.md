@@ -18,6 +18,8 @@ The server is in `bot/`, the app is in `web/`. Neither changes nor depends on th
 | Own shifts, own pay, ask for an advance | Yes | Yes | Yes |
 | Everyone's shifts and staff pay | No | Own outlet | All outlets |
 | Change the roster, call for cover, approve pay | No | Own outlet | All outlets |
+| Say what's finished, or what a supplier brought | Own outlet | Own outlet | All outlets |
+| See the kitchen, supplier claims and messages | No | Own outlet | All outlets |
 | Add people | No | Staff at own outlet | Anyone |
 | Change limits and station hours | No | Asks the owner | Yes |
 | Change one person's shift time | No | Own outlet | All outlets |
@@ -76,6 +78,16 @@ Adding a person fills a form as they speak: name, role, station, outlet, languag
 
 By voice, a manager can also have one person called to check they're coming, ask what everyone is owed, and take someone off the team.
 
+## The kitchen and deliveries
+The counting, restock, delivery and slip rules are the ones in `shiftvoice/`, used as they are. `kitchen.py` connects them:
+- Each outlet has its own board, a small SQLite file in `<BOT_DB>-kitchen/`. The original app keeps its one shared board and doesn't change.
+- "Chicken biryani is finished" is saved at once by voice, because it's easy to undo. "No, I meant mutton" puts the first dish back.
+- When something runs low, the order message is written and put into the supplier's language. A person always sends it.
+- "One damaged, not two" recalculates the claim and its Tamil and Hindi messages.
+- A slip photo is read by Sarvam Document AI and added to the stock. The same photo counts once.
+- Staff can report, but they never hear or see supplier money.
+- The boards start from sample stock and sample bills. A real restaurant needs its own dishes, suppliers and billing connected.
+
 ## A new person's phone
 1. Adding someone, by form or by voice, brings up their sign-in code. It works once, for a day.
 2. Scanning it or opening the link signs their phone in. The iPad shows that they're signed in.
@@ -90,6 +102,7 @@ By voice, a manager can also have one person called to check they're coming, ask
 | `store.py` | SQLite |
 | `engine.py` | Roster, cover, limits, pay. No AI in here |
 | `agent.py` | What the agent knows, its tools, holding and saving a yes |
+| `kitchen.py` | Connects the kitchen and delivery rules in `shiftvoice/` |
 | `speech.py` | Sarvam: hearing, thinking, speaking |
 | `live.py` | One live call: turns, interruptions, silence |
 | `view.py`, `server.py` | What each role is sent, and the web addresses |

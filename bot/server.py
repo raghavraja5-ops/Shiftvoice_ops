@@ -9,7 +9,7 @@ import time
 import simple_websocket
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from . import access, engine, push, speech, view
+from . import access, engine, kitchen, push, speech, view
 from .config import LANGS, OUTLETS, PLACES, SPELT
 from .live import Live
 from .store import bump, db, hashed, new_session, spend, who
@@ -18,7 +18,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder=None)
 app.json.sort_keys = False
 app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
-CAPS = {"day": int(os.environ.get("BOT_CAP_DAY", 400)), "ws": int(os.environ.get("BOT_CAP_WS", 60)), "ip": int(os.environ.get("BOT_CAP_IP", 60))}
+CAPS = {"day": int(os.environ.get("BOT_CAP_DAY", 400)), "ws": int(os.environ.get("BOT_CAP_WS", 60)), "ip": int(os.environ.get("BOT_CAP_IP", 60)), "slips": int(os.environ.get("BOT_CAP_SLIPS", 80))}
+SLIP, SLIPS = 8 << 20, {"image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG", "application/pdf": b"%PDF"}
 LINES = {}  # person: the call they're on
 
 
@@ -300,6 +301,60 @@ def live():
     return hung(ws)
 
 
+# ---------- kitchen and deliveries ----------
+
+@app.get("/api/kitchen")
+def kitchen_boards():
+    p = me()
+    o = outlet_of(p, request.args.get("outlet"))
+    return jsonify(boards=[kitchen.look(p, x) for x in (engine.place(p["ws"]).outlets if o == "all" else [o])])
+
+
+@app.post("/api/kitchen")
+def kitchen_do():
+    p, d = me(), body()
+    o, kind = p["outlet"] or str(d.get("outlet") or ""), d.get("kind")
+    if kind == "count":
+        kitchen.count(p, o, d.get("item"), whole(d.get("left")), d.get("undo") is True)
+    elif kind == "delivery":
+        kitchen.delivery(p, o, num(d.get("received")), num(d.get("damaged")))
+    elif kind == "settle":
+        kitchen.settle(p, o)
+    else:
+        raise Bad("I don't know that button.")
+    return jsonify(ok=True)
+
+
+@app.post("/api/kitchen/slip")
+def kitchen_slip():
+    """A photo of a delivery slip, or the sample one when no photo is sent."""
+    p = me()
+    request.max_content_length = SLIP
+    o, f = p["outlet"] or request.form.get("outlet") or "", request.files.get("slip")
+    access.need(p, "delivery.settle", o)
+    data = f.read() if f else None
+    kind = next((k for k, x in SLIPS.items() if data.startswith(x)), None) if data else "image/png"
+    if f and not kind:
+        raise Bad("Send a photo (JPG or PNG) or a PDF.")
+    if not speech.ready():
+        raise Bad("Reading slips isn't connected on this server.")
+    if not spend("slips", 1, CAPS["slips"]) or not spend("slips:" + p["ws"], 1, 10):
+        raise Bad("This demo has read its slips for today. You can still correct the count by hand.", 429)
+    return jsonify(kitchen.slip(p, o, data, kind))
+
+
+@app.get("/api/kitchen/sample")
+def kitchen_sample():
+    return send_from_directory(kitchen.SAMPLES, kitchen.sample(request.args.get("outlet")))
+
+
+def whole(x):
+    try:
+        return None if x is None else float(x)
+    except (TypeError, ValueError):
+        raise Bad("Enter a number.")
+
+
 # ---------- staff ----------
 
 @app.post("/api/team")
@@ -390,7 +445,7 @@ def squeeze(p, r):
     r.headers["Content-Encoding"] = "gzip"
 
 
-PAGES = ("demo", "intro", "schedule", "pay", "calls", "team", "limits")
+PAGES = ("demo", "intro", "schedule", "kitchen", "deliveries", "pay", "calls", "team", "limits")
 
 
 @app.get("/")
@@ -419,6 +474,7 @@ def clean():
             for t in TABLES:
                 db().run(f"delete from {t} where ws=?", w["id"])
             db().run("delete from ws where id=?", w["id"])
+        kitchen.forget(w["id"])
 
 
 def clock():

@@ -24,9 +24,13 @@ export interface LeadState extends Base {
   asks: { id: string; person: string; text: string; means: string; at: number }[]
   unreached: (Shift & { name_of: string })[]
   advances: { id: string; person: string; amount: number; at: number }[]; notes: { id: string; person: string; text: string; at: number }[]; calls: Call[]; pay: Pay[]
-  month: { id: string; name: string; approved: Record<string, { by: string; at: number; total: number }> }; stats: Stats[]; limits: Limits; matrix: { id: string; what: string; roles: Role[] }[]; roles: Record<Role, string>; may_add: Role[]
+  month: { id: string; name: string; approved: Record<string, { by: string; at: number; total: number }> }; stats: Stats[]; kitchen: { outlet: string; out: string[]; low: string[]; claim: number; supplier: string }[]; limits: Limits; matrix: { id: string; what: string; roles: Role[] }[]; roles: Record<Role, string>; may_add: Role[]
   log: { id: number; at: number; who: string; what: string; ok: boolean }[]
 }
+export interface Dish { id: string; name: string; unit: string; left: number; low_at: number; status: 'out' | 'low' | 'ok'; by: string | null; at: number | null; expected: number | null; gap: number; order: { to: string; supplier: string; lang: string; text: string } | null }
+export interface Delivery { supplier: string; what: string; ordered: number; received: number; damaged: number; missing: number; claim: number; open: boolean; messages: { lang: string; text: string }[] }
+export interface Board { outlet: string; name: string; items: Dish[]; delivery: Delivery }
+export interface Slip { supplier: string; added: { name: string; unit: string; came: number; now: number }[]; skipped: string[] }
 export type State = CrewState | LeadState
 export interface DemoPerson { key: string; name: string; role: Role; role_name: string; title: string; outlet: string; lang: string; token: string }
 export type Place = 'erode' | 'dhaba'

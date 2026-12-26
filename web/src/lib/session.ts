@@ -20,7 +20,7 @@ export class Session {
   pick = (outlet: string) => { this.outlet = outlet; return this.live.load(true) }
   week = (from: string) => { this.from = from; return this.live.load(true) }
   act = async (kind: string, body: object = {}) => { const r = await api<{ n?: number; means?: string }>('do', { outlet: this.outlet, ...body, kind }, { token: this.token }); await this.live.load(true); return r! }
-  post = async <T,>(path: string, body: object) => { const r = await api<T>(path, body, { token: this.token }); await this.live.load(true); return r! }
+  post = async <T,>(path: string, body: object | FormData, wait?: number) => { const r = await api<T>(path, body, { token: this.token, wait }); await this.live.load(true); return r! }
   get = async <T,>(path: string) => (await api<T>(path, undefined, { token: this.token }))!
 }
 

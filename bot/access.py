@@ -14,6 +14,10 @@ PERMS = {
     "pay.approve": ("Approve advances and the pay list", LEAD),
     "calls.view": ("Read calls about shifts", LEAD),
     "calls.all": ("Read calls that staff and managers start", OWNER),
+    "kitchen.count": ("Say what's finished or low", ALL),
+    "kitchen.view": ("See the kitchen and deliveries", LEAD),
+    "delivery.count": ("Say what a supplier brought", ALL),
+    "delivery.settle": ("Settle a delivery and scan slips", LEAD),
     "team.manage": ("Add and remove people", LEAD),
     "rules.change": ("Change the limits", OWNER),
 }

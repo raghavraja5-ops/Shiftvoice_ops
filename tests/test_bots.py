@@ -1,5 +1,6 @@
 """The rules of cover, pay and access. No network: the model is replaced where a test needs it."""
 import datetime as dt
+import io
 import json
 import os
 import re
@@ -11,7 +12,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from bot import access, agent, config, engine, live, push, server, speech, store, view  # noqa: E402
+from bot import access, agent, config, engine, kitchen, live, push, server, speech, store, view  # noqa: E402
 
 IND, KOR = "indiranagar", "koramangala"
 
@@ -45,6 +46,129 @@ class Base(unittest.TestCase):
     def api(self, who, path, **d):
         h = {"Authorization": "Bearer " + store.new_session(self.p(who))}
         return self.web.post("/api/" + path, json=d, headers=h) if d else self.web.get("/api/" + path, headers=h)
+
+
+class Kitchen(Base):
+    def items(self, who="karthik", outlet=IND):
+        return {x["name"]: x for x in kitchen.look(self.p(who), outlet)["items"]}
+
+    def agent(self, who, *lines):
+        p = self.p(who)
+        a = agent.Agent(p, engine.open_talk(p))
+        a.turn = 1
+        return a
+
+    def say(self, a, text):
+        a.turn += 1
+        a.msgs.append({"role": "user", "content": text})
+
+    def test_a_cook_marks_a_dish_finished_and_the_manager_sees_it(self):
+        rev = store.db().one("select rev from ws where id=?", self.ws)["rev"]
+        kitchen.count(self.p("murugan"), IND, "Mutton Biryani", 0)
+        x = self.items()["Mutton Biryani"]
+        self.assertEqual((x["status"], x["by"], x["left"]), ("out", "Murugan", 0))
+        self.assertEqual((x["expected"], x["gap"]), (4, 2800))
+        self.assertIn("kg of mutton", x["order"]["text"])
+        self.assertIn("Erode Mess, Indiranagar", x["order"]["text"])
+        self.assertNotIn("Spice", x["order"]["text"])
+        self.assertGreater(store.db().one("select rev from ws where id=?", self.ws)["rev"], rev)
+        self.assertEqual(view.state(self.p("karthik"), None)["kitchen"][0]["out"], ["Mutton Biryani"])
+
+    def test_each_outlet_and_each_restaurant_has_its_own_board(self):
+        kitchen.count(self.p("murugan"), IND, "Chicken Biryani", 0)
+        self.assertEqual(self.items("vijay", KOR)["Chicken Biryani"]["status"], "ok")
+        other = engine.create_demo("dhaba")
+        self.assertEqual(kitchen.brief(other, "jayanagar")["out"], [])
+        self.assertNotIn("Masala Dosa", kitchen.brief(other, "jayanagar")["dishes"])
+        self.assertEqual(kitchen.brief(self.ws, KOR)["claim"], 0)
+
+    def test_who_can_do_what(self):
+        with self.assertRaises(access.Denied):
+            kitchen.look(self.p("murugan"), IND)
+        with self.assertRaises(access.Denied):
+            kitchen.count(self.p("murugan"), KOR, "Chicken Biryani", 0)
+        with self.assertRaises(access.Denied):
+            kitchen.look(self.p("karthik"), KOR)
+        with self.assertRaises(access.Denied):
+            kitchen.settle(self.p("murugan"), IND)
+        self.assertEqual(self.api("murugan", "kitchen").status_code, 403)
+        self.assertEqual(len(self.api("vijay", "kitchen").json["boards"]), 2)
+        self.assertEqual(self.api("karthik", "kitchen", kind="count", outlet=KOR, item="CB", left=0).status_code, 200)  # always their own outlet
+        self.assertEqual(self.items("vijay", KOR)["Chicken Biryani"]["status"], "ok")
+
+    def test_bad_counts_change_nothing(self):
+        for left in (-1, 1000, None):
+            with self.assertRaises(engine.Refuse):
+                kitchen.count(self.p("murugan"), IND, "Chicken Biryani", left)
+        with self.assertRaises(engine.Refuse):
+            kitchen.count(self.p("murugan"), IND, "Pizza", 0)
+        for d in ({"received": 31}, {"damaged": 21}, {"received": -1}):
+            with self.assertRaises(engine.Refuse):
+                kitchen.delivery(self.p("karthik"), IND, **d)
+        self.assertEqual(kitchen.brief(self.ws, IND)["claim"], 6600)
+
+    def test_a_delivery_is_corrected_then_settled(self):
+        self.assertEqual(kitchen.delivery(self.p("valli"), IND, damaged=1)["claim"], 6100)
+        x = kitchen.look(self.p("karthik"), IND)["delivery"]
+        self.assertIn("ஈரோடு மெஸ்", x["messages"][0]["text"])
+        kitchen.settle(self.p("karthik"), IND)
+        self.assertEqual(kitchen.brief(self.ws, IND)["claim"], 0)
+        with self.assertRaises(engine.Refuse):
+            kitchen.settle(self.p("karthik"), IND)
+
+    def test_a_slip_adds_to_the_stock_once(self):
+        got = {"result": {"supplier_name": "FreshCrate", "items": [{"name": "Mutton", "quantity": 12, "unit": "kg"}, {"name": "Broom", "quantity": 2}]}}
+        with mock.patch.object(kitchen.sarvam, "document_extract", return_value=got):
+            r = kitchen.slip(self.p("karthik"), IND, b"\x89PNG1")
+            self.assertEqual((r["added"][0]["now"], r["skipped"]), (18, ["Broom"]))
+            with self.assertRaises(engine.Refuse):
+                kitchen.slip(self.p("karthik"), IND, b"\x89PNG1")
+        self.assertEqual(self.items()["Mutton"]["left"], 18)
+
+    def test_the_sample_slip_is_the_restaurants_own(self):
+        self.assertEqual((kitchen.sample(IND), kitchen.sample("whitefield"), kitchen.sample("../x")), ("erode.png", "dhaba.png", "erode.png"))
+        self.assertEqual(self.web.get("/api/kitchen/sample?outlet=whitefield").status_code, 200)
+
+    def test_only_photos_and_pdfs_are_read(self):
+        h = {"Authorization": "Bearer " + store.new_session(self.p("karthik"))}
+        with mock.patch.object(speech, "ready", return_value=True):
+            r = self.web.post("/api/kitchen/slip", data={"slip": (io.BytesIO(b"<html>"), "a.png")}, headers=h)
+        self.assertEqual(r.status_code, 400)
+
+    def test_a_corrected_dish_puts_the_first_one_back(self):
+        a = self.agent("murugan")
+        self.say(a, "மட்டன் பிரியாணி காலி ஆயிடுச்சு")
+        a.do_dish_count("Mutton Biryani", 0)
+        self.say(a, "இல்ல இல்ல, சிக்கன் பிரியாணி தான்")
+        a.do_dish_count("Chicken Biryani", 0)
+        i = self.items()
+        self.assertEqual((i["Mutton Biryani"]["left"], i["Chicken Biryani"]["left"]), (4, 0))
+        self.assertEqual(a.done, ["Chicken Biryani: finished"])
+        self.say(a, "பரோட்டா இல்ல, சிக்கன் 65 உம் காலி")  # another dish, not a correction
+        a.do_dish_count("Chicken 65", 0)
+        self.assertEqual(self.items()["Chicken Biryani"]["left"], 0)
+
+    def test_a_count_is_never_called_saved_when_it_isnt(self):
+        a = self.agent("murugan")
+        a.done = ["something earlier"]
+        self.say(a, "पनीर टिक्का खत्म, ऑर्डर भेज दिया क्या")
+        for t in ("यह save कर रहा हूँ।", "பதிவு பண்றேன்.", "ಸೇವ್ ಮಾಡ್ತೀನಿ.", "సేవ్ చేస్తున్నాను.", "I'm saving that now."):
+            self.assertTrue(a.doubtful(t), t)
+        a.do_dish_count("Chicken 65", 0)
+        self.assertFalse(a.doubtful("சரிங்க, பதிவு பண்ணிட்டேன்."))
+
+    def test_staff_hear_no_money(self):
+        a = self.agent("murugan")
+        self.assertIn("never sent by themselves", a.kitchen_facts()[0])
+        self.assertNotIn("claim", " ".join(a.kitchen_facts()))
+        self.assertNotIn("to_claim", json.dumps(a.do_delivery_count(damaged=1)))
+        self.assertIn("₹", " ".join(self.agent("karthik").kitchen_facts()))
+
+    def test_boards_go_when_the_restaurant_does(self):
+        kitchen.brief(self.ws, IND)
+        self.assertTrue(os.listdir(kitchen.folder()))
+        kitchen.forget(self.ws)
+        self.assertFalse(os.listdir(kitchen.folder()))
 
 
 class Cover(Base):
@@ -894,6 +1018,8 @@ class Language(Base):
 
     def test_a_real_change_of_language_is_followed(self):
         self.assertEqual(speech.choose("கேன் யூ", "Can you list who is coming tomorrow?", "ta-IN", "ta-IN", 1.0), ("Can you list who is coming tomorrow?", "en-IN"))
+        self.assertEqual(speech.choose("வாட்ஸ் ரன்னிங் லோ", "What's running low?", "ta-IN", "ta-IN", 1.0)[1], "en-IN")
+        self.assertEqual(speech.choose("மட்டன் பிரியாணி ஃபினிஷ்", "Mutton biryani finished", "ta-IN", "ta-IN", 1.0)[1], "ta-IN")
         self.assertEqual(speech.choose("ஓகே", "Okay. Thank you.", "ta-IN", "en-IN"), ("Okay. Thank you.", "en-IN"))
         self.assertEqual(speech.choose("இல்ல, நான் வரேன்", "Illa, naan varen", "ta-IN", "en-IN")[1], "ta-IN")
         self.assertEqual(speech.choose("இங்கிலீஷ்ல பேசுங்க", "English la pesunga", "ta-IN")[1], "en-IN")

@@ -1,5 +1,5 @@
 import { Menu } from '@base-ui/react/menu'
-import { CalendarDotsIcon, CaretUpDownIcon, CheckIcon, HouseIcon, PhoneIcon, SlidersHorizontalIcon, UsersThreeIcon, WalletIcon, WifiSlashIcon, type Icon } from '@phosphor-icons/react'
+import { CalendarDotsIcon, CaretUpDownIcon, CheckIcon, CookingPotIcon, HouseIcon, PhoneIcon, SlidersHorizontalIcon, TruckIcon, UsersThreeIcon, WalletIcon, WifiSlashIcon, type Icon } from '@phosphor-icons/react'
 import { useContext, type ReactNode } from 'react'
 import { Link, useLocation } from 'wouter'
 import { useTalk } from '@/call/screen'
@@ -11,7 +11,8 @@ import { Avatar, Button, Mark, notify, Voice } from '@/ui/base'
 
 interface Place { to: string; name: string; Icon: Icon }
 const NAV: Place[] = [
-  { to: '/', name: 'Home', Icon: HouseIcon }, { to: '/schedule', name: 'Schedule', Icon: CalendarDotsIcon }, { to: '/pay', name: 'Pay', Icon: WalletIcon },
+  { to: '/', name: 'Home', Icon: HouseIcon }, { to: '/schedule', name: 'Schedule', Icon: CalendarDotsIcon },
+  { to: '/kitchen', name: 'Kitchen', Icon: CookingPotIcon }, { to: '/deliveries', name: 'Deliveries', Icon: TruckIcon }, { to: '/pay', name: 'Pay', Icon: WalletIcon },
   { to: '/calls', name: 'Calls', Icon: PhoneIcon }, { to: '/team', name: 'Team', Icon: UsersThreeIcon }, { to: '/limits', name: 'Limits', Icon: SlidersHorizontalIcon },
 ]
 const PHONE = ['/', '/schedule', '/pay', '/team'].map(to => NAV.find(t => t.to === to)!)
@@ -64,7 +65,8 @@ const Tab = ({ t, on, n }: { t: Place; on: boolean; n: number }) => (
 export function Shell({ children, leave }: { children: ReactNode; leave: () => void }) {
   const { d } = useLead(), [at] = useLocation(), talk = useTalk()
   const todo = d.covers.filter(c => c.state === 'manager').length + d.unreached.length + d.advances.length + d.notes.length + (d.me.role === 'owner' ? d.asks.length : 0)
-  const n = (t: Place) => t.to === '/' ? todo : 0
+  const out = d.kitchen.reduce((n, k) => n + k.out.length, 0), claims = d.kitchen.filter(k => k.claim).length
+  const n = (t: Place) => t.to === '/' ? todo : t.to === '/kitchen' ? out : t.to === '/deliveries' ? claims : 0
   return (
     <div className="min-h-dvh lg:pl-60">
       <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col bg-soft px-3 pt-[calc(0.75rem+var(--top))] pb-[calc(0.75rem+var(--bottom))] lg:flex">
