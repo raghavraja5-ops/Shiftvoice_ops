@@ -2,7 +2,7 @@
 import datetime as dt
 import time
 
-from . import access, engine
+from . import access, engine, kitchen
 from .agent import month
 from .config import LANGS, NEED, OUTLETS, STATIONS
 from .engine import iso, js
@@ -106,6 +106,7 @@ def lead(p, outlet, start):
         "calls": [call(c) for c in d.rows(f"select * from calls where ws=? and (outlet in ({q}) or outlet is null) and state!='queued' order by at desc limit 80", ws, *here) if access.reads_call(p, c) and (c["kind"] != "talk" or c["state"] != "live")][:40],
         "pay": [{"id": x["id"], "name": x["name"], "outlet_name": OUTLETS[x["outlet"]], "role": x["role"], **his[x["id"]]} for x in paid],
         "month": {"id": m, "name": f"{engine.today():%B}", "approved": {x["outlet"]: {"by": x["by"], "at": x["at"], "total": x["total"]} for x in d.rows("select * from payruns where ws=? and month=?", ws, m)}},
+        "kitchen": [{k: v for k, v in kitchen.brief(ws, o).items() if k in ("outlet", "out", "low", "claim", "supplier")} for o in here],
         "stats": [{"outlet": OUTLETS[o], **month(ws, o)} for o in here],
         "limits": {k: r[k] for k in ("max_extra", "min_rest", "no_off", "max_covers", "paid_leaves", "check_at", "auto", "quiet")},
         "matrix": access.matrix(), "roles": access.ROLES, "may_add": [k for k in access.ROLES if access.can_manage(p, k, p["outlet"] or outs[0])],

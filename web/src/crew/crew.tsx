@@ -47,6 +47,8 @@ export function CrewPage({ leave }: { leave: () => void }) {
             <Problem>{!i && !ask && !adv && a.error}</Problem></Block>) : <Panel><p className="p-5">{w.none}</p></Panel>}
         </div>
 
+        <Section title={w.kitchen}><Button className="w-full" onClick={() => talk('kitchen')} icon={<Voice className="-ml-2 size-7" />}>{w.finished}</Button></Section>
+
         <Section title={w.hisaab}><Panel>
           <div className="grid gap-5 p-5"><div><p className="figure text-4xl">{rupees(h.total)}</p><p className="mt-1 text-sm text-ink-2">{w.due}</p></div><Facts rows={[[w.regular, rupees(h.base)], [w.extra, rupees(h.extra)], [w.advance, rupees(-h.advance)], [w.days, h.worked]]} />
             {!waiting && <Button onClick={() => { a.clear(); setAdv(true) }}>{w.askAdvance}</Button>}</div>

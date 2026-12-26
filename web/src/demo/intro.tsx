@@ -1,3 +1,4 @@
+import { BASE } from '@/lib/base'
 import { ArrowLeftIcon, ArrowRightIcon, PhoneXIcon, SpeakerHighIcon, StopIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/format'
@@ -38,7 +39,7 @@ function Languages() {
   const stop = () => { audio.current?.pause(); audio.current = null; setOn(null) }
   const play = (lang: Lang) => {
     stop()
-    const a = audio.current = new Audio(`/voice/${lang.slice(0, 2)}.mp3`)
+    const a = audio.current = new Audio(`${BASE}voice/${lang.slice(0, 2)}.mp3`)
     setOn(lang); a.onended = a.onerror = () => { if (audio.current === a) stop() }
     a.play().catch(() => { if (audio.current === a) stop() })
   }

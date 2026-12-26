@@ -8,6 +8,7 @@ import type { LeadState } from '@/lib/types'
 import { Alerts } from '@/ui/alerts'
 import { Button, Empty, Facts, inputClass, notify, Panel, Problem, Row, Section, Tag } from '@/ui/base'
 import { CallSheet } from './calls'
+import { KitchenRows } from './kitchen'
 import { CoverCard, CoveredRow } from './cover'
 
 /** Tomorrow at a glance: one square per shift. Solid has confirmed, outlined hasn't yet, dashed is empty. */
@@ -44,11 +45,12 @@ export function HomePage() {
           <Section title="Recently covered" aside={<Button size="sm" look="plain" className="-mr-4" nativeButton={false} render={<Link href="/calls" />}>All calls<ArrowRightIcon weight="bold" className="size-4" /></Button>}>
             <Panel>{done.length ? done.map(c => { const k = d.calls.find(x => x.cover === c.id && x.outcome === 'yes'); return <CoveredRow key={c.id} c={c} onOpen={k && (() => setCall(k.id))} /> }) : <Empty title="No cover needed yet" />}</Panel></Section>
         </div>
+        <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-10"><Section title="Kitchen today"><KitchenRows /></Section>
         <Section title="Last 30 days">
           <Panel><div className="border-b border-line p-5"><p className="figure text-3xl">{sum.covered}</p><p className="mt-1 text-sm text-ink-2">missing shifts covered</p></div>
             <div className="p-5"><Facts rows={[['Left empty', sum.empty], ['Extra pay', rupees(sum.extra)], ['Days off given', sum.days]]} /></div>
             {many && d.stats.map(x => <Row key={x.outlet} className="first:border-t" title={x.outlet} sub={`${x.covered} covered, ${x.empty} empty`}><span>{rupees(x.extra)}</span></Row>)}</Panel>
-        </Section>
+        </Section></div>
       </div>
       <CallSheet id={call} onClose={() => setCall(null)} />
     </div>

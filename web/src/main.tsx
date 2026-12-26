@@ -2,6 +2,7 @@ import { PhoneIcon } from '@phosphor-icons/react'
 import { lazy, StrictMode, Suspense, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Route, Router, Switch, useLocation } from 'wouter'
+import { BASE } from './lib/base'
 import { CallLayer } from './call/screen'
 import { Intro } from './demo/intro'
 import { StartPage } from './demo/start'
@@ -23,7 +24,7 @@ const DemoPage = lazy(() => import('./demo/demo').then(m => ({ default: m.DemoPa
 const frame = new URLSearchParams(location.search).get('frame')
 if (frame) document.documentElement.dataset.frame = frame
 const invite = new URLSearchParams(location.hash.slice(1)).get('join')
-if (invite) history.replaceState(null, '', '/')
+if (invite) history.replaceState(null, '', BASE)
 const TOKEN = 'sv.token5', SEEN = 'sv.seen'
 
 function App() {
@@ -61,41 +62,12 @@ function Pages() {
   return <Switch><Route path="/demo" component={DemoPage} /><Route component={App} /></Switch>
 }
 
-function BackBar() {
-  if (frame) return null
-  return <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-canvas px-4 py-3 text-sm">
-    <a href="/" className="font-medium underline-offset-4 hover:underline">Back to Full ShiftVoice OS</a>
-    <DictateBar />
-  </div>
-}
-
-function DictateBar() {
-  const [note, setNote] = useState('Shift handover log is empty.')
-  const replay = async () => {
-    const r = await fetch('/api/dictate/handover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sandbox: true }) })
-    const d = await r.json()
-    setNote((d.log || []).join(' · ') || d.error || 'Sandbox dictate replay failed.')
-  }
-  const liveDictate = async () => {
-    const r = await fetch('/api/dictate/handover', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ transcript: 'Tandoor burner 2 needs servicing before lunch, 12 kg paneer received, Murugan covering 2 PM to 10 PM shift' }) })
-    const d = await r.json().catch(() => ({}))
-    if (r.status === 401) { setNote('Unlock Live Sarvam Mode on the main board to dictate live.'); return }
-    setNote((d.log || []).join(' · ') || d.error || 'Dictate failed.')
-  }
-  return <div className="flex flex-wrap items-center gap-2">
-    <button type="button" className="rounded-lg bg-ink px-3 py-2 text-canvas" onClick={() => void replay()}>Sandbox Dictate Replay</button>
-    <button type="button" className="rounded-lg border border-line px-3 py-2" onClick={() => void liveDictate()}>Dictate Shift Handover</button>
-    <span className="text-ink-2">{note}</span>
-  </div>
-}
-
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Router base="/shift-cover">
-      <BackBar />
+    <Router base={BASE.slice(0, -1)}>
       <Suspense fallback={<div className="mx-auto max-w-2xl px-4 pt-16"><Loading /></div>}><Pages /></Suspense>
       <Toasts />
     </Router>
   </StrictMode>,
 )
-if (import.meta.env.PROD) navigator.serviceWorker?.register('/shift-cover/sw.js').catch(() => {})
+if (import.meta.env.PROD) navigator.serviceWorker?.register(BASE + 'sw.js').catch(() => {})

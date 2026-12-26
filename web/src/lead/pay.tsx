@@ -20,7 +20,7 @@ export function PayPage() {
   const total = d.pay.reduce((n, p) => n + p.total, 0), here = d.outlet === 'all' ? d.outlets : d.outlets.filter(o => o.id === d.outlet), p = d.pay.find(x => x.id === open) ?? null
   const approve = async () => { if (await a.run('p', () => s.act('approve_pay', { outlet: ask }))) { setAsk(null); notify('Pay list approved') } }
   return <>
-    <PageTitle title={`${d.month.name} pay`}><div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => csv(d)} icon={<DownloadSimpleIcon weight="bold" className="size-4" />}>Export Payroll CSV</Button><Button size="sm" onClick={() => { window.location.href = '/shift-cover/?dictate=1' }}>Dictate Shift Handover</Button></div></PageTitle>
+    <PageTitle title={`${d.month.name} pay`}><Button size="sm" onClick={() => csv(d)} icon={<DownloadSimpleIcon weight="bold" className="size-4" />}>Export Payroll CSV</Button></PageTitle>
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <Panel>{here.map(o => { const done = d.month.approved[o.id], due = d.pay.filter(x => x.outlet_name === o.name && x.role === 'staff').reduce((n, x) => n + x.total, 0); return (
         <div key={o.id} className="flex flex-wrap items-center justify-between gap-4 border-t border-line p-5 first:border-t-0"><div><p className="figure text-3xl">{rupees(due)}</p><p className="mt-1 text-sm text-ink-2">{here.length > 1 ? `${o.name}, due` : 'Due'} so far, paid by the 7th</p></div>
