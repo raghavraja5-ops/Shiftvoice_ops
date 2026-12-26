@@ -10,7 +10,7 @@ export interface Asked { id: string; name: string; state: 'waiting' | 'ringing' 
 export interface Cover { id: string; state: 'calling' | 'manager' | 'covered'; cap: number; at: number; done_at: number | null; by?: string; deal: Deal | null; shift: Shift; people: Asked[]; asleep: boolean; call: Call | null }
 export interface Entry { id: string; kind: 'extra' | 'day_off' | 'advance'; amount: number; day: string; note: string; state: 'agreed' | 'pending' | 'refused'; call: string | null }
 export interface Hisaab { month: string; monthly: number; worked: number; absent: number; unpaid: number; base: number; extra: number; advance: number; total: number; entries: Entry[] }
-export interface Person { id: string; name: string; role: Role; role_name: string; title: string; outlet: string | null; outlet_name: string; lang: string; skills: string[]; can: boolean }
+export interface Person { id: string; name: string; role: Role; role_name: string; title: string; outlet: string | null; outlet_name: string; lang: string; skills: string[]; can: boolean; joined: boolean }
 export interface Pay extends Hisaab { id: string; name: string; outlet_name: string; role: Role }
 export interface Stats { outlet: string; covered: number; empty: number; extra: number; days: number; calls: number; minutes: number | null }
 export interface Limits { max_extra: number; min_rest: number; no_off: number[]; max_covers: number; paid_leaves: number; check_at: number; auto: boolean; quiet: boolean }

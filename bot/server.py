@@ -10,7 +10,7 @@ import simple_websocket
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 from . import access, engine, push, speech, view
-from .config import LANGS, OUTLETS, PLACES
+from .config import LANGS, OUTLETS, PLACES, SPELT
 from .live import Live
 from .store import bump, db, hashed, new_session, spend, who
 
@@ -108,8 +108,22 @@ def demo():
         raise Bad("I don't know that restaurant.")
     ws = engine.create_demo(which)
     ppl = db().rows("select * from people where ws=? order by rowid", ws)
-    return jsonify(place=which, name=PLACES[which].name, star=PLACES[which].star, people=[{"key": p["id"].split(".")[1], "name": p["name"], "role": p["role"], "role_name": access.ROLES[p["role"]], "title": engine.title(p),
-                            "outlet": OUTLETS.get(p["outlet"], "All outlets"), "lang": LANGS[p["lang"]][0], "token": new_session(p)} for p in ppl])
+    return jsonify(place=which, name=PLACES[which].name, star=PLACES[which].star, people=[{**card(p), "token": new_session(p)} for p in ppl])
+
+
+def card(p):
+    """One person in the demo's list of phones."""
+    return {"key": p["id"].split(".")[-1], "name": p["name"], "role": p["role"], "role_name": access.ROLES[p["role"]], "title": engine.title(p), "outlet": OUTLETS.get(p["outlet"], "All outlets"), "lang": LANGS[p["lang"]][0]}
+
+
+@app.post("/api/demo/phone")
+def demo_phone():
+    """A drawn phone for someone just added. Only for a person who could hand them a sign-in code anyway."""
+    p = me()
+    x = next((x for x in db().rows("select * from people where ws=? and active=1", p["ws"]) if x["id"].split(".")[-1] == body().get("key")), None)
+    if not x or not access.can_manage(p, x["role"], x["outlet"]):
+        raise access.Denied("team.manage", "You can't open that person's phone.")
+    return jsonify({**card(x), "token": new_session(x)})
 
 
 @app.post("/api/join")
@@ -230,7 +244,9 @@ def ringing():
     o = p["outlet"]
     last = db().one("select c.* from covers c join ws w on w.id=c.ws where c.ws=? and c.at>=w.created and c.state!='dropped' order by c.at desc", p["ws"])
     name = lambda i: (db().one("select name from people where id=?", i) or {}).get("name")  # noqa: E731
-    return jsonify(cover=last and {"state": last["state"], "for": name(engine.shift(p["ws"], last["shift"])["was"]), "by": name(last["person"])}, calls=[{"person": c["person"].split(".")[-1], "id": c["id"], "state": c["state"]} for c in db().rows("select * from calls where ws=? and state in ('ringing','live') order by at", p["ws"]) if o in (None, c["outlet"])])
+    ppl = [x for x in db().rows("select * from people where ws=? and active=1 order by rowid", p["ws"]) if o in (None, x["outlet"])]
+    joined = db().one("select person, used from invites where ws=? and used is not null order by used desc", p["ws"])
+    return jsonify(people=[card(x)["key"] for x in ppl], joined=joined and {"key": joined["person"].split(".")[-1], "at": joined["used"]}, cover=last and {"state": last["state"], "for": name(engine.shift(p["ws"], last["shift"])["was"]), "by": name(last["person"])}, calls=[{"person": c["person"].split(".")[-1], "id": c["id"], "state": c["state"]} for c in db().rows("select * from calls where ws=? and state in ('ringing','live') order by at", p["ws"]) if o in (None, c["outlet"])])
 
 
 class Hung(Response):
@@ -291,15 +307,7 @@ def team():
     p, d = me(), body()
     access.need(p, "team.manage")
     if d.get("remove"):
-        x = db().one("select * from people where id=? and ws=? and active=1", d["remove"], p["ws"])
-        if not x or x["id"] == p["id"] or not access.can_manage(p, x["role"], x["outlet"]):
-            raise access.Denied("team.manage", "You can't remove that person.")
-        with db().tx():
-            db().run("update people set active=0 where id=?", x["id"])
-            db().run("delete from sessions where person=?", x["id"])
-            engine.log(p["ws"], x["outlet"], p, f"Removed {x['name']}")
-            engine.leave_team(p["ws"], x["id"])
-            bump(p["ws"])
+        engine.remove_person(p, d["remove"])
         return jsonify(ok=True)
     if d.get("link"):  # a fresh sign-in link for someone already on the team
         x = db().one("select * from people where id=? and ws=? and active=1", d["link"], p["ws"])
@@ -310,14 +318,23 @@ def team():
     return invite(p, engine.add_person(p, d.get("name"), role, d.get("outlet"), d.get("lang"), num(d.get("pay")), d.get("skills") if isinstance(d.get("skills"), list) else []))
 
 
+def spell_name(x):
+    """Their name in their own letters, so the first call can say it properly."""
+    own = speech.spell(x["name"], x["lang"], "en-IN")
+    if own:
+        db().run("update people set own=? where id=?", own, x["id"])
+
+
 def invite(p, x):
     """A link that signs one person in, once, within a day."""
     import segno
     code = secrets.token_urlsafe(16)
     db().put("invites", code=hashed(code), person=x["id"], ws=p["ws"], expires=time.time() + 86400)
+    if x["lang"] != "en-IN" and speech.ready() and speech.script(x["own"]) != x["lang"] and x["name"] not in SPELT:
+        threading.Thread(target=spell_name, args=(x,), daemon=True).start()
     base = (os.environ.get("BOT_URL") or request.host_url).rstrip("/")
     link = f"{base}/#join={code}"
-    return jsonify(link=link, name=x["name"], qr=segno.make(link, error="m").svg_data_uri(scale=6, border=2))
+    return jsonify(id=x["id"], link=link, name=x["name"], qr=segno.make(link, error="m").svg_data_uri(scale=6, border=2))
 
 
 @app.post("/api/lang")

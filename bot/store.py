@@ -47,7 +47,7 @@ class DB:
     def __init__(self):
         self.c, self.later = connect(), []
         self.c.executescript(SCHEMA)
-        for table, k, t in (("covers", "pick", "text"), ("covers", "asked_at", "real"), ("covers", "urged", "integer"), ("people", "own", "text"), ("calls", "by", "text"), ("ws", "place", "text")):  # added after the first version
+        for table, k, t in (("covers", "pick", "text"), ("covers", "asked_at", "real"), ("covers", "urged", "integer"), ("people", "own", "text"), ("people", "since", "text"), ("calls", "by", "text"), ("ws", "place", "text")):  # added after the first version
             if k not in {r["name"] for r in self.c.execute(f"pragma table_info({table})")}:
                 self.c.execute(f"alter table {table} add column {k} {t}")
 

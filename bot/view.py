@@ -74,6 +74,7 @@ def lead(p, outlet, start):
     outlet = outlet if outlet in outs else "all" if len(outs) > 1 else outs[0]
     here = outs if outlet == "all" else [outlet]
     everyone = d.rows("select * from people where ws=? order by rowid", ws)
+    phones = {x["person"] for x in d.rows("select person from invites where ws=? and used is not null", ws)}
     names = {x["id"]: x["name"] for x in everyone}
     try:
         a = dt.date.fromisoformat(start) if start else engine.today()
@@ -95,7 +96,7 @@ def lead(p, outlet, start):
         "outlet": outlet, "outlets": [{"id": o, "name": OUTLETS[o]} for o in outs], "week": week, "stations": {k: {"name": v[0], "title": v[3]} for k in engine.place(ws).stations for v in [STATIONS[k]]},
         "hours": {o: {k: {**h, "time": engine.when(h)} for k in NEED[o] for h in [engine.hours(ws, o, k)]} for o in outs},
         "shifts": [shift(s, names) for s in rows if s["state"] != "off"], "days": {iso(): day(iso()), iso(1): day(iso(1))},
-        "people": [{"id": x["id"], "name": x["name"], "role": x["role"], "role_name": access.ROLES[x["role"]], "title": engine.title(x), "outlet": x["outlet"], "outlet_name": OUTLETS.get(x["outlet"], "All outlets"), "lang": LANGS[x["lang"]][0], "skills": js(x["skills"], []),
+        "people": [{"id": x["id"], "name": x["name"], "role": x["role"], "role_name": access.ROLES[x["role"]], "title": engine.title(x), "outlet": x["outlet"], "outlet_name": OUTLETS.get(x["outlet"], "All outlets"), "lang": LANGS[x["lang"]][0], "joined": x["id"] in phones, "skills": js(x["skills"], []),
                     "can": x["id"] != p["id"] and access.can_manage(p, x["role"], x["outlet"])} for x in team],
         "covers": [cover(c, names) for c in d.rows(f"select * from covers where ws=? and outlet in ({q}) and state in ('calling','manager','covered') order by state='manager' desc, state='calling' desc, at desc limit 12", ws, *here)],
         "unreached": [{**shift(s), "name_of": names.get(s["person"])} for s in engine.unreached(ws, here)],

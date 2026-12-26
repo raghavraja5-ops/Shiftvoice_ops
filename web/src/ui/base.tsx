@@ -125,7 +125,7 @@ export const notify = (title: string) => { toasts.add({ title, timeout: 4000 }) 
 export function Toasts() {
   return (
     <Toast.Provider toastManager={toasts} limit={1}>
-      <Toast.Portal><Toast.Viewport className="fixed inset-x-4 bottom-[calc(6rem+var(--bottom))] z-90 mx-auto max-w-sm lg:bottom-6"><ToastList /></Toast.Viewport></Toast.Portal>
+      <Toast.Portal><Toast.Viewport className="fixed inset-x-4 bottom-[calc(6rem+var(--bottom))] z-90 mx-auto max-w-sm"><ToastList /></Toast.Viewport></Toast.Portal>
     </Toast.Provider>
   )
 }

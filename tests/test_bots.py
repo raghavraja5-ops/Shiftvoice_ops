@@ -2,14 +2,16 @@
 import datetime as dt
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from bot import access, agent, config, engine, push, server, speech, store, view  # noqa: E402
+from bot import access, agent, config, engine, live, push, server, speech, store, view  # noqa: E402
 
 IND, KOR = "indiranagar", "koramangala"
 
@@ -986,6 +988,193 @@ class Dhaba(Base):
         for at in config.PLACES.values():
             for x in at.people:
                 self.assertEqual({k: speech.script(v) for k, v in config.SPELT[x[1]].items()}, {k: k for k in config.LANGS if k != "en-IN"})
+
+
+class Hearing(Base):
+    """What a call does with pauses, stray sounds and other voices. Each case is from a real test call."""
+
+    def call(self, key="vijay"):
+        p, out = self.p(key), []
+        x = live.Live.__new__(live.Live)
+        with mock.patch.object(speech, "Mouth"), mock.patch.object(speech, "Ears"):
+            x.__init__(mock.Mock(), p, engine.open_talk(p))
+        x.mouth.busy.return_value = False
+        x.said = lambda text, lang=None, note=None, press=False, other=None: out.append((text, note, other))
+        return x, out
+
+    def test_a_pause_in_the_middle_of_a_sentence_isnt_the_end_of_it(self):
+        with mock.patch.object(live, "PAUSE", 0.05):
+            x, out = self.call()
+            x.final("उनका नाम।", "hi-IN")
+            self.assertEqual(out, [])
+            x.final("राज है।", "hi-IN")
+            self.assertEqual([o[0] for o in out], ["उनका नाम। राज है।"])
+            x.final("அவர் பேரு", "ta-IN")
+            time.sleep(0.15)
+            self.assertEqual(out[-1][0], "அவர் பேரு")  # they did stop there, so it's answered anyway
+            self.assertEqual(len(out), 2)
+        self.assertTrue(speech.unfinished("उनका नाम?"))
+        self.assertFalse(speech.unfinished("क्या आप बता सकते हैं उनका नाम?"))
+        self.assertFalse(speech.unfinished("1,20,000।"))
+
+    def test_a_stray_sound_is_never_an_answer(self):
+        x, out = self.call()
+        x.a.msgs = [{"role": "assistant", "content": "நாளைக்கு வர்றீங்களா?"}]
+        x.final("ல.", "ta-IN")
+        self.assertEqual(out[0][0], "")
+        self.assertIn("stray sound", out[0][1])
+        x.a.msgs = [{"role": "assistant", "content": "சரிங்க."}]
+        x.final("ல.", "ta-IN")
+        self.assertEqual(len(out), 1)
+        for t in ("ஆ.", "ಹಾ.", "ನಾ.", "हाँ", "5", "no"):
+            self.assertFalse(speech.scrap(t), t)
+
+    def test_one_sentence_in_another_language_doesnt_move_the_call(self):
+        with mock.patch.object(speech.Ears, "_open"):
+            now = ["hi-IN"]
+            e = speech.Ears("hi-IN", lambda: now[0], [], [], None, None, None)
+            for t in ("उनका मेन स्टेशन तंदूर।", "जयनगर में।"):
+                self.assertEqual(e.pick(t, t)[1:], ("hi-IN", None))
+            ta = "ப்ளீஸ், இந்த ஒரு தடவ மேட்ட மாத்தி விட்டுருங்க."
+            text, lang, other = e.pick("प्लीज़ इंदा", ta)
+            self.assertEqual((text, lang, other), ("प्लीज़ इंदा", "hi-IN", ta))
+            self.assertEqual(e.pick("नान", "எனக்கு தமிழ் தான் வரும்ங்க")[1], "ta-IN")  # twice in a row: they mean it
+            now[0] = "hi-IN"
+            e.kept = 5
+            self.assertEqual(e.pick("", "தமிழ்ல பேசுங்க")[1], "ta-IN")  # and so does asking
+
+    def test_two_different_hearings_are_both_kept(self):
+        with mock.patch.object(speech.Ears, "_open"):
+            e = speech.Ears("ta-IN", lambda: "ta-IN", [], [], None, None, None)
+            self.assertEqual(e.pick("சமோயா எவ்வளவு", "சம்பளம் எவ்ளோ பேசியிருக்க")[2], "சம்பளம் எவ்ளோ பேசியிருக்க")
+        a = agent.Agent(self.p("karthik"), engine.open_talk(self.p("karthik")))
+        a.hears("சமோயா எவ்வளவு", "ta-IN", "சம்பளம் எவ்வளவு")
+        self.assertIn("சம்பளம் எவ்வளவு", a.nudge())
+        a.hears("சரி", "ta-IN")
+        self.assertNotIn("the same words may have been", a.nudge())
+
+    def test_a_reply_goes_on_record_once_and_only_as_far_as_it_was_heard(self):
+        x, _ = self.call()
+        x.log = lambda who, text, lang: said.append(text)
+        said = []
+        x.saying = x.due = "one two three four five six seven eight"
+        x.sent, x.until = 4.0, time.time() + 2
+        x.a.last = {"content": x.saying}
+        x.interrupt()
+        x.settled()
+        x.settled()
+        self.assertEqual(said, ["one two three four …"])
+        x.stop = live.threading.Event()
+        x.saying = x.due = "all of it"
+        x.until = 0
+        x.settled()
+        x.settled()
+        self.assertEqual(said[1:], ["all of it"])
+
+
+class Honest(Base):
+    """It does what was asked, or says that it can't."""
+
+    def talk(self, key):
+        a = agent.Agent(self.p(key), engine.open_talk(self.p(key)))
+        a.turn = 1
+        return a
+
+    def test_call_ramesh_calls_ramesh(self):
+        a = self.talk("karthik")
+        r = a.act("call_person", '{"name":"Ramesh"}')
+        self.assertEqual(r["calling"], "Ramesh")
+        c = self.ringing("ramesh")
+        self.assertEqual((c["kind"], c["by"]), ("check", self.p("karthik")["id"]))
+        self.assertIn("refused", a.act("call_person", '{"name":"Ramesh"}'))
+        self.assertNotIn("call_person", [t["function"]["name"] for t in self.talk("ramesh").tools()])
+
+    def test_everyones_pay_and_taking_someone_off_the_team(self):
+        a = self.talk("karthik")
+        r = a.act("look_pay", "{}")["due_so_far_this_month"]
+        self.assertIn("Murugan", r)
+        self.assertNotIn("Vijay", r)
+        self.assertTrue(a.act("remove_person", '{"name":"Murugan"}')["possible"])
+        self.assertEqual(self.p("murugan")["active"], 1)
+        a.hears("ஆமா", "ta-IN")
+        self.assertTrue(a.settle("ஆமா"))
+        self.assertEqual(self.p("murugan")["active"], 0)
+        self.assertEqual(self.api("murugan", "state").status_code, 401)
+
+    def test_no_to_anything_else_ends_the_call(self):
+        for q, t, end in (("ಬೇರೆ ಏನಾದ್ರೂ ಕೇಳ್ಬೇಕಿತ್ತಾ?", "ನಾ.", True), ("வேற ஏதாவது பாக்கணுமா?", "இல்லைங்க, நன்றி", True), ("और कुछ चाहिए?", "नहीं, बस", True), ("வேற ஏதாவது பாக்கணுமா?", "சம்பளம் எவ்ளோ?", False), ("நாளைக்கு வருவீங்களா?", "இல்ல", False), ("ఏమైనా shift వేయమంటారా?", "సరే, థాంక్స్", True)):
+            a = self.talk("ramesh")
+            a.msgs = [{"role": "assistant", "content": q}, {"role": "user", "content": t}]
+            a.closing(t)
+            a.replied()
+            self.assertEqual(a.bye, end, t)
+
+    def test_indiranagar_isnt_hindi(self):
+        self.assertIsNone(re.search(agent.SAID["hi-IN"], "இந்திராநகர்"))
+        self.assertTrue(re.search(agent.SAID["hi-IN"], "இந்தி பேசுவார்"))
+
+    def test_every_way_of_adding_someone_opens_the_form(self):
+        for t in ("ओके, मुझे एक और बंदा को ऐड करना पड़ेगा हमारी टीम पे।", "இன்னொரு ஒரு எம்ப்ளாயி ஆட் பண்ண முடியுமா?", "ಒಬ್ಬ ಹುಡುಗನ್ನ ಸೇರಿಸಬೇಕು", "ఒకరిని టీమ్‌లో యాడ్ చేయాలి", "add a new cook"):
+            self.assertTrue(agent.JOINING.search(t), t)
+        for t in ("मास्टर कल आएगा?", "ரமேஷ் நாளைக்கு வரானா?", "ಒಬ್ಬರೂ ಬಂದಿಲ್ವಾ?"):
+            self.assertFalse(agent.JOINING.search(t), t)
+
+    def test_work_and_names_are_never_guessed_from_another_answer(self):
+        a = self.talk("vijay")
+        a.form = {"name": "Raj"}
+        for text, read, want in (("हाँ, हो ना।", "STATION: curry\nALSO: prep", {}), ("डोसा मास्टर", "STATION: prep", {"station": "dosa", "role": "staff"}), ("டிபன் போடுவாரு", "STATION: dosa", {"station": "dosa", "role": "staff"})):
+            a.msgs = [{"role": "user", "content": text}]
+            with mock.patch.object(speech, "stream_chat", lambda *x, **k: [("text", read)]):
+                self.assertEqual(a.fill() or {}, want, text)
+        a.form, a.taken = {}, "Kiran"
+        a.msgs = [{"role": "user", "content": "biryani master"}]
+        with mock.patch.object(speech, "stream_chat", lambda *x, **k: [("text", "NAME: Kiran B\nSTATION: biryani")]):
+            self.assertNotIn("name", a.fill())
+
+    def test_nobody_is_added_until_they_are(self):
+        a = self.talk("vijay")
+        a.form = {"name": "Raj"}
+        for t in ("राज को add कर दिया।", "ராஜ சேர்த்துட்டேன்.", "Raj has been added."):
+            self.assertTrue(a.doubtful(t), t)
+        for t in ("जी, राज को add कर रहा हूँ।", "ராஜ சேர்க்கட்டுமா?"):
+            self.assertFalse(a.doubtful(t), t)
+
+    def test_what_is_left_to_do_stays_out_of_the_record(self):
+        a = self.talk("vijay")
+        a.form = {"name": "Raj", "skills": ["parotta"], "outlet": IND, "lang": "ta-IN"}
+        a.act("add_person", '{"monthly_pay":21000}')
+        a.hears("சரி", "ta-IN")
+        self.assertTrue(a.settle("சரி"))
+        self.assertEqual(a.done, ["Raj is on the team now"])
+        self.assertIn("offer to put them on one", a.msgs[-1]["content"])
+        self.assertEqual(store.db().one("select name from people where id=?", a.cards[-1]["person"])["name"], "Raj")
+
+
+class NewPhone(Base):
+    def test_someone_new_gets_a_phone_and_can_be_called(self):
+        r = self.api("karthik", "team", name="Raj", role="staff", lang="ta-IN", pay=24000, skills=["parotta"]).json
+        self.assertIn(r["id"], self.api("vijay", "ringing").json["people"])
+        x = self.api("vijay", "demo/phone", key=r["id"]).json
+        self.assertEqual((x["name"], x["lang"]), ("Raj", "Tamil"))
+        me = lambda: self.web.get("/api/state", headers={"Authorization": "Bearer " + x["token"]}).json  # noqa: E731
+        self.assertEqual(me()["me"]["name"], "Raj")
+        engine.cannot_come(self.p("ramesh"), self.tomorrow("ramesh")["id"], "fever")
+        self.assertIsNotNone(me()["ring"])  # no shifts this week, so the first to be asked
+        for who, key in (("ramesh", r["id"]), ("karthik", "vijay")):
+            self.assertEqual(self.api(who, "demo/phone", key=key).status_code, 403)
+
+    def test_pay_starts_on_the_day_someone_joins(self):
+        x = engine.add_person(self.p("karthik"), "Raj", "staff", IND, "ta-IN", 24000, ["parotta"])
+        self.assertEqual(engine.hisaab(self.ws, [x])[x["id"]]["base"], engine.day_pay(x))
+        nxt = (engine.today().replace(day=28) + dt.timedelta(days=4)).isoformat()[:7]
+        self.assertEqual(engine.hisaab(self.ws, [x], nxt)[x["id"]]["base"], 0)
+
+    def test_scanning_the_code_is_noticed(self):
+        r = self.api("vijay", "team", name="Raj", role="staff", outlet=IND, lang="ta-IN", pay=18000, skills=["parotta"]).json
+        self.assertIsNone(self.api("vijay", "ringing").json["joined"])
+        self.assertEqual(self.web.post("/api/join", json={"code": r["link"].split("=")[-1]}).status_code, 200)
+        self.assertEqual(self.api("vijay", "ringing").json["joined"]["key"], r["id"])
+        self.assertTrue(next(p for p in self.api("vijay", "state?outlet=all").json["people"] if p["id"] == r["id"])["joined"])
 
 
 if __name__ == "__main__":

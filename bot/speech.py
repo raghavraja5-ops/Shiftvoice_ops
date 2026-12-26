@@ -3,11 +3,13 @@
 The key stays on the server and is never logged or sent to a browser."""
 import base64
 import collections
+import difflib
 import json
 import os
 import re
 import threading
 import time
+import unicodedata
 from urllib.parse import urlencode
 
 import requests
@@ -112,11 +114,13 @@ def spell(text, to, src="auto"):
         return None
 
 
-def english(text, about="Speaker: a restaurant worker. Listener: the manager."):
-    """Someone's words in plain English."""
+def english(text, about="Speaker: a restaurant worker. Listener: the manager.", before=()):
+    """Someone's words in plain English. The lines before it decide what "when will it come?" is about."""
     if not script(text):
         return text
-    q = [{"role": "system", "content": f"You translate into natural, everyday English, line by line from a phone call about work shifts. {about} Keep every fact, name, amount and question, and add nothing. Your whole reply is the English line."}, {"role": "user", "content": text}]
+    q = [{"role": "system", "content": f"You translate into natural, everyday English, line by line from a phone call about work shifts. {about} Keep every fact, name, amount and question, and add nothing. "
+          "Read the earlier lines to see what a short line is about: after pay is mentioned, 'when will it come' means the money. 'कल' about a coming shift is 'tomorrow'. Words for looking after a shift mean taking that shift. Said at the end of a call, 'வெச்சிடறேன்' or 'रखता हूँ' means 'I'll hang up now'. Your whole reply is the English of the last line only."},
+         {"role": "user", "content": ("Earlier lines:\n" + "\n".join(before) + "\n\nTranslate only this line:\n" if before else "") + text}]
     try:
         t = "".join(v for k, v in stream_chat(q, None, max_tokens=160, temperature=0) if k == "text").strip().strip('"')
     except SpeechError:
@@ -169,6 +173,39 @@ def asked_for(text):
     return next((k for k, x in WANTS.items() if SPEAK.search(text or "") and re.search(x, text, re.I)), None)
 
 
+# Words a sentence doesn't end on. After one of these, the person has only paused.
+HANGING = set("i my his her their our the a an and but or so because if is for with to at um uh erm name "
+              "मैं मेरा मेरी मेरे मुझे उनका उनकी उनके उसका उसकी उसके इनका इसका नाम और या लेकिन मगर कि क्योंकि अगर मतलब जो वो अरे "
+              "நான் என் என்னோட எனக்கு அவர் அவரு அவரோட அவங்க அவங்களோட பேர் பேரு ஆனா அப்புறம் வந்து ஏன்னா ஒரு அந்த "
+              "ನಾನು ನನ್ನ ನನಗೆ ಅವರು ಅವರ ಅವನ ಹೆಸರು ಆದ್ರೆ ಮತ್ತೆ ಮತ್ತು ಯಾಕಂದ್ರೆ ಒಂದು ಆ "
+              "నేను నా నాకు అతని ఆమె వాళ్ళ అతను పేరు కానీ మరి ఎందుకంటే ఒక ఆయన".split())
+# One-letter answers that do mean something.
+SHORT = set("ஆ ம் ஓ ஆம் हा हाँ हां ना जी ಹಾ ಹಾಂ ನಾ ಹೂ ఆ ఊ హా ok no".split())
+
+
+def words(t):
+    return re.findall(r"[^\s.,!?।|\"'…-]+", (t or "").lower())
+
+
+def unfinished(text):
+    """True if they've stopped in the middle of a sentence: "his name…" and then, a moment later, "…is Raj"."""
+    w = words(text)  # a short piece is often written down with a question mark it didn't have
+    return bool(w) and w[-1] in HANGING and not (len(w) > 3 and (text or "").rstrip().endswith("?"))
+
+
+def scrap(text):
+    """True for a stray sound that was written down as a letter. It's never an answer."""
+    w = words(text)
+    letters = sum(unicodedata.category(c)[0] == "L" for c in "".join(w))
+    return not w or (letters <= 1 and not any(c.isdigit() for c in text) and not any(x in SHORT for x in w))
+
+
+def apart(a, b):
+    """True if two hearings of the same words disagree enough for it to matter."""
+    a, b = " ".join(words(a)), " ".join(words(b))
+    return bool(a and b) and difflib.SequenceMatcher(None, a, b).ratio() < 0.75
+
+
 def choose(own, auto, home, now=None, sure=None):
     """Two transcripts of the same words: one expecting the person's language, one listening for any.
 
@@ -202,6 +239,7 @@ class Ears:
         self.now, self.terms, self.sure = now, (list(words) + TERMS + list(names))[:50], None
         self.lang, self.on_start, self.on_partial, self.on_final = lang, on_start, on_partial, on_final
         self.lock, self.socks, self.got, self.timer, self.closed, self.retries = threading.Lock(), {}, {}, None, False, 0
+        self.kept, self.strayed = 0, None  # sentences so far in the call's language, and the other one heard just now
         for k in ("own", "auto"):
             threading.Thread(target=self._open, args=(k,), daemon=True).start()
 
@@ -264,8 +302,20 @@ class Ears:
             got, self.got = self.got, {}
         if not any(got.values()):
             return
-        text, lang = choose(got.get("own"), got.get("auto"), self.lang, self.now(), self.sure)
-        self.on_final(text, lang)
+        self.on_final(*self.pick(got.get("own") or "", got.get("auto") or ""))
+
+    def pick(self, own, auto):
+        """The words, the language to answer in, and the other hearing if the two disagree.
+
+        Once a call has settled in a language, one sentence in another doesn't move it: that's often someone else in the room. Two in a row do, and so does asking."""
+        now = self.now()
+        text, lang = choose(own, auto, self.lang, now, self.sure)
+        if lang != now and self.kept >= 2 and self.strayed != lang and not (asked_for(auto) or asked_for(own)):
+            self.strayed = lang
+            return (own if now == self.lang else "") or text, now, auto if apart(own, auto) else None
+        self.kept, self.strayed = (self.kept + 1 if lang == now else 1), None
+        other = auto if text == own else own
+        return text, lang, other if apart(text, other) and not scrap(other) else None
 
     def feed(self, pcm):
         for s in list(self.socks.values()):

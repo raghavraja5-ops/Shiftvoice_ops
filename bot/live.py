@@ -10,13 +10,11 @@ import simple_websocket
 
 from . import engine, speech
 from .agent import Agent
+from .speech import words
 
 HMM = set("hmm hm mm mhm haan han haa ha ok okay achha accha acha right yes yeah ji sari seri aama aam howdu hau sari हाँ हां हम्म अच्छा जी ठीक ஆமா ஆமாங்க சரி சரிங்க ஓகே ம் ஹ்ம் ಹೌದು ಸರಿ ಹಾ ಹ್ಮ್ అవును సరే ఆ ఊ హా".split())
 QUIET, GIVE_UP, LONGEST = 11, 24, 360  # seconds
-
-
-def words(t):
-    return re.findall(r"[^\s.,!?।|\"'…-]+", (t or "").lower())
+PAUSE, TALKING = 1.1, 4  # how long to wait for the rest of a sentence: after a pause, and once they've started again
 
 
 def split(buf, first):
@@ -40,6 +38,9 @@ class Live:
         self.thinking, self.until, self.sent, self.saying = False, 0.0, 0.0, ""
         self.quiet, self.nudged, self.over, self.began = time.time(), False, False, time.time()
         self.t_final, self.waits = None, []
+        self.half, self.rest, self.gate = None, None, threading.Lock()  # a sentence they've paused in, and the clock on it
+        self.due = ""  # what it's saying now. It goes on record once it's known how much was heard
+        self.spoken, self.left, self.voice = "", 0.0, 0.0  # its last words, how much of them was still to play when it was stopped, and when they last began talking
         self.mouth = speech.Mouth(self.audio, self.idle)
         self.ears = speech.Ears(person["lang"], lambda: self.a.lang, self.a.names(), self.a.words(), self.starts, self.partial, self.final)
 
@@ -84,17 +85,23 @@ class Live:
     # ---------- from the microphone ----------
 
     def starts(self):
-        self.quiet = time.time() + 3
+        self.quiet, self.voice = time.time() + 3, time.time()
         if self.speaking():
             self.send(t="duck", on=True)
+        with self.gate:
+            if self.half:
+                self.wait(TALKING)
 
     def echo(self, text):
         """The phone's own speaker heard by its microphone."""
-        w, s = words(text), set(words(self.saying))
+        w, s = words(text), set(words(self.spoken))
         return len(w) >= 2 and sum(x in s for x in w) / len(w) >= 0.75
 
     def partial(self, text, which):
         self.quiet = time.time() + 2
+        with self.gate:
+            if self.half:
+                self.wait(TALKING)
         if which == "own" and not (self.speaking() and self.echo(text)):
             self.send(t="you", text=text, final=False)
         if not (self.speaking() or self.thinking) or self.echo(text):
@@ -108,6 +115,7 @@ class Live:
         if self.stop.is_set():
             return
         self.stop.set()
+        self.left = max(0.0, self.until - time.time())
         for r in self.hold:
             try:
                 r.close()
@@ -116,14 +124,46 @@ class Live:
         self.mouth.drop()
         self.send(t="stop", turn=self.turn)
 
-    def final(self, text, lang):
+    def final(self, text, lang, other=None):
         busy, left = self.speaking(), self.until - time.time()
+        if not busy and self.voice < self.until + 0.2 and not self.stop.is_set() and self.echo(text):
+            return self.send(t="you", text="", final=False)  # the end of its own sentence, picked up by the microphone
         if busy and not self.stop.is_set():
-            if self.echo(text) or (left > 1.2 and all(x in HMM for x in words(text))):
+            if self.echo(text) or speech.scrap(text) or (left > 1.2 and all(x in HMM for x in words(text))):
                 return self.send(t="duck", on=False)
-        self.said(text, lang)
+        with self.gate:
+            if self.half:
+                t, _, o = self.half
+                text, other = f"{t} {text}".strip(), f"{o or t} {other or text}" if o or other else None
+                self.half = None
+                self.rest.cancel()
+            elif speech.scrap(text):
+                self.send(t="you", text="", final=False)
+                if not self.a.waiting():
+                    return  # a sound in the room, and nothing had been asked
+                return self.said("", note="You heard only a stray sound, not an answer. Ask them to say it again, in a few words, and take nothing from it.")
+            if speech.unfinished(text):
+                self.half = (text, lang, other)
+                self.send(t="you", text=text, final=False)
+                return self.wait(PAUSE)
+        self.said(text, lang, other=other)
 
-    def said(self, text, lang=None, note=None, press=False):
+    def wait(self, seconds):
+        if self.rest:
+            self.rest.cancel()
+        self.quiet = time.time() + seconds
+        self.rest = threading.Timer(seconds, self.enough)
+        self.rest.daemon = True
+        self.rest.start()
+
+    def enough(self):
+        """They stopped there after all, so answer what there is."""
+        with self.gate:
+            h, self.half = self.half, None
+        if h:
+            self.said(h[0], h[1], other=h[2])
+
+    def said(self, text, lang=None, note=None, press=False, other=None):
         if self.over or self.a.bye and not text:
             return
         if self.thinking or self.speaking():
@@ -131,39 +171,43 @@ class Live:
         self.quiet, self.nudged = time.time() + 3, False if text else self.nudged
         if text:
             self.send(t="you", text=text, final=True)
-        self.todo.put((text, lang or speech.choose(text, text, self.p["lang"], self.a.lang)[1], note, press, time.time()))
+        self.todo.put((text, lang or speech.choose(text, text, self.p["lang"], self.a.lang)[1], note, press, time.time(), other))
 
     # ---------- the turns ----------
 
     def work(self):
         while not self.over:
             try:
-                text, lang, note, press, at = self.todo.get(timeout=0.5)
+                text, lang, note, press, at, other = self.todo.get(timeout=0.5)
             except queue.Empty:
                 self.watch()
                 continue
             while not self.todo.empty():  # they kept talking: answer all of it together
-                t2, l2, n2, p2, _ = self.todo.get()
+                t2, l2, n2, p2, _, o2 = self.todo.get()
+                other = f"{other or text} {o2 or t2}".strip() if other or o2 else None
                 text, lang, note, press = " ".join(x for x in (text, t2) if x), l2 or lang, n2 or note, press or p2
             try:
-                self.answer(text, lang, note, press, at)
+                self.answer(text, lang, note, press, at, other)
             except Exception as e:
                 print("live", type(e).__name__, e, flush=True)
                 self.thinking = False
                 self.send(t="err", text="That didn't go through. Please say it again.")
 
-    def answer(self, text, lang, note, press, at):
+    def answer(self, text, lang, note, press, at, other=None):
+        self.settled()
         self.turn += 1
         self.stop, self.hold, self.thinking = threading.Event(), [], True
         self.saying, self.sent, self.until, self.t_final = "", 0.0, 0.0, at
         turn, stop = self.turn, self.stop
         self.send(t="think", turn=turn)
         if text:
-            self.a.hears(text, lang)
+            self.a.hears(text, lang, other)
             self.log("them", text, lang)
-            if not press and not note:
-                self.a.settle(text)
+            if not press and not note and not self.a.settle(text):
+                self.a.closing(text)
         if press:
+            if self.a.staged:
+                engine.line(self.call["id"], "them", "Pressed Yes on the screen")
             note = self.a.press() or note
         if note:
             self.a.note(note)
@@ -174,6 +218,7 @@ class Live:
                     self.send(t="card", card=v)
                     continue
                 self.saying += v
+                self.spoken = self.saying
                 buf += v
                 self.send(t="bot", turn=turn, text=v)
                 while not stop.is_set():
@@ -189,8 +234,8 @@ class Live:
         self.thinking = False
         if stop.is_set():
             return
-        if self.saying.strip():
-            self.log("bot", self.saying.strip(), self.a.lang)
+        self.due = self.saying.strip()
+        self.a.replied()
         if not self.mouth.busy():
             self.close_turn()
 
@@ -201,23 +246,35 @@ class Live:
             heard = self.a.heard(self.saying, share)
             if heard:
                 self.log("bot", heard, self.a.lang)
-            self.saying = ""
+            self.saying = self.due = ""
+
+    def settled(self):
+        """Puts the last reply on record: all of it, or if they cut in and the phone hasn't said how much was heard, the part that was played."""
+        if self.stop.is_set() and self.saying and not (self.due and self.left < 0.3):
+            self.cut(1000 * max(0.0, self.sent - self.left))
+        elif self.due:
+            self.log("bot", self.due, self.a.lang)
+        self.due = self.saying = ""
 
     def log(self, who, text, lang):
         i = engine.line(self.call["id"], who, text, lang)
         if i is not None and lang != "en-IN":
-            threading.Thread(target=lambda: engine.line_en(self.call["id"], i, self.plain(who, text, lang)), daemon=True).start()
+            before = [("Caller: " if x["who"] == "bot" else f"{self.p['name']}: ") + x["text"] for x in engine.lines(self.call["id"])[max(0, i - 3):i]]
+            threading.Thread(target=lambda: engine.line_en(self.call["id"], i, self.plain(who, text, lang, before)), daemon=True).start()
 
-    def plain(self, who, text, lang):
+    def plain(self, who, text, lang, before=()):
         """English for the manager, who may not read the language of the call."""
         name = self.p["name"]
         job = "a restaurant worker" if self.p["role"] == "staff" else f"the restaurant's {self.p['role']}"
         who = f"Speaker: someone calling for the restaurant. Listener: {name}, {job}." if who == "bot" else f"Speaker: {name}, {job}. Listener: someone calling for the restaurant."
-        return speech.english(text, who) or speech.translate(text, lang)
+        return speech.english(text, who, before) or speech.translate(text, lang)
 
     def watch(self):
         t = time.time()
         if self.thinking or self.speaking():
+            return
+        self.settled()
+        if self.half:
             return
         if t - self.began > LONGEST or (self.nudged and t - self.quiet > GIVE_UP - QUIET):
             self.over = True
@@ -255,7 +312,10 @@ class Live:
             pass
         finally:
             self.over = True
+            if not self.stop.is_set():
+                self.left = max(0.0, self.until - time.time())
             self.stop.set()
+            self.settled()
             self.ears.close()
             self.mouth.close()
             self.a.left()

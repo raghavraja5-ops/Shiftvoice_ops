@@ -224,8 +224,9 @@ def candidates(ws, s):
         if why:
             no.append({**name, "why": why})
         else:
-            yes.append({**name, "rest": rest(p, s), "extra": extra_lately(p), "cost": 2 * day_pay(p)})
-    yes.sort(key=lambda x: (x["extra"], x["cost"], x["name"]))
+            yes.append({**name, "rest": rest(p, s), "extra": extra_lately(p), "cost": 2 * day_pay(p), "idle": not shifts(ws, iso(-3), iso(7), who=p["id"])})
+    # Someone with no shifts at all this week goes first: they're rested, and it's the work they're waiting for.
+    yes.sort(key=lambda x: (not x["idle"], x["extra"], x["cost"], x["name"]))
     return yes, no
 
 
@@ -763,6 +764,10 @@ def line(cid, who, text, lang="en-IN"):
         return len(rows) - 1
 
 
+def lines(cid):
+    return js((db().one("select log from calls where id=?", cid) or {}).get("log"), [])
+
+
 def line_en(cid, i, text):
     if not text:
         return
@@ -838,7 +843,7 @@ def hisaab(ws, ppl, month=None):
         mine = [s for s in rows if s["person"] == p["id"]]
         absent = sum(s["state"] == "absent" and s["day"] <= upto.isoformat() for s in mine)
         unpaid = max(0, absent - r["paid_leaves"])
-        days = max(0, (upto - dt.date.fromisoformat(a)).days + 1)
+        days = max(0, (upto - dt.date.fromisoformat(max(a, p.get("since") or a))).days + 1)  # pay starts on the day they joined
         base = p["pay"] if days >= last.day and not unpaid else max(0, min(p["pay"], day_pay(p) * days) - day_pay(p) * unpaid)
         mine_l = [x for x in led if x["person"] == p["id"]]
         extra = sum(x["amount"] for x in mine_l if x["kind"] == "extra" and x["state"] == "agreed")
@@ -1094,7 +1099,7 @@ def add_person(actor, name, role, outlet=None, lang=None, pay=0, skills=(), own=
         if len(ppl) >= 40:
             raise Refuse("This demo is limited to 40 people.")
         pid = new_id()
-        db().put("people", id=pid, ws=actor["ws"], name=name, role=role, outlet=outlet, lang=lang if lang in LANGS else place(actor["ws"]).lang, pay=pay, skills=json.dumps(skills), invited_by=actor["id"], own=own)
+        db().put("people", id=pid, ws=actor["ws"], name=name, role=role, outlet=outlet, lang=lang if lang in LANGS else place(actor["ws"]).lang, pay=pay, skills=json.dumps(skills), invited_by=actor["id"], own=own, since=iso())
         p = db().one("select * from people where id=?", pid)
         log(actor["ws"], outlet, actor, f"Added {name}, {title(p).lower()}")
         bump(actor["ws"])
@@ -1186,6 +1191,26 @@ def _extend(ws):
             elif who and not (s["was"] and s["person"] is None and s["state"] not in ("open", "short")) and not db().one("select 1 from shifts where ws=? and day=? and person=?", ws, top, who):
                 _add(ws, s["outlet"], top, s["station"], who)
     bump(ws)
+
+
+def may_remove(actor, x):
+    access.need(actor, "team.manage")
+    if x["id"] == actor["id"] or not access.can_manage(actor, x["role"], x["outlet"]):
+        raise access.Denied("team.manage", "You can't remove that person.")
+
+
+def remove_person(actor, pid):
+    """One way out, for the page and for the voice."""
+    x = db().one("select * from people where id=? and ws=? and active=1", pid, actor["ws"])
+    if not x:
+        raise Refuse("They're not on the team any more.")
+    may_remove(actor, x)
+    with db().tx():
+        db().run("update people set active=0 where id=?", x["id"])
+        db().run("delete from sessions where person=?", x["id"])
+        log(actor["ws"], x["outlet"], actor, f"Removed {x['name']}")
+        leave_team(actor["ws"], x["id"])
+        bump(actor["ws"])
 
 
 def leave_team(ws, pid):

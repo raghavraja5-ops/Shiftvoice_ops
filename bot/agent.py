@@ -59,8 +59,18 @@ WAIT = re.compile(r"\b(one|a) (moment|minute|second|sec)\b|\b(hold on|let me che
 
 # How people answer a phone. "हां बोलो" means "yes, speak", not "yes, I'm coming".
 PICKUP = set("bolo boliye batao bataiye kaun hello halo speak tell बोलो बोलिए बोल बताओ बताइए कौन हेलो हैलो சொல்லுங்க சொல்லு யாரு ஹலோ ಹೇಳಿ ಹೇಳು ಯಾರು ಹಲೋ చెప్పండి చెప్పు ఎవరు హలో".split())
-YES = set("ஆமாங்க சரிங்க ஓகேங்க வரேங்க ஆம் பண்ணுங்க சேருங்க மாத்துங்க கரெக்ட் எஸ் correct right yes yeah yep yup ya ok okay sure fine done confirm confirmed haan han ha ji theek thik hai pakka chalega aama aam seri sari howdu hau haudu aaytu "
+YES = set("ಹಾ ಹಾಂ ಹೂಂ ಹೂ ஆ అవ్ ஆமாப்பா ஆங் ஆமாங்க சரிங்க ஓகேங்க வரேங்க ஆம் பண்ணுங்க சேருங்க மாத்துங்க கரெக்ட் எஸ் correct right yes yeah yep yup ya ok okay sure fine done confirm confirmed haan han ha ji theek thik hai pakka chalega aama aam seri sari howdu hau haudu aaytu "
           "हाँ हां हा जी ठीक है ओके पक्का चलेगा बिल्कुल सही கண்டிப்பா ஆமா ஆமாம் சரி ஓகே வரேன் வர்றேன் ಹೌದು ಸರಿ ಓಕೆ ಆಯ್ತು ಬರ್ತೀನಿ ಮಾಡಿ ಖಂಡಿತ అవును సరే సరేనండి ఓకే వస్తాను వస్తా తప్పకుండా చేయండి ఆ హా అవునండి కరెక్ట్ avunu sare that's it please go ahead do".split())
+
+
+# "He's been added", which isn't so while the form is still open.
+ADDED = re.compile(r"(add|ऐड|एड|जोड़|आड|ஆட்|சேர்த்|சேத்|ಆಡ್|ಸೇರಿಸ|యాడ్|చేర్చ)\S*\s*(कर (दिया|दी|लिया)|दिया|हो (गया|गई)|பண்ணிட்ட|பண்ணியாச்சு|ஆயிடுச்சு|தாச்சு|துட்ட|ಮಾಡಿದ್ದ|ಮಾಡಿದೆ|ಆಯ್ತು|ಆಗಿದೆ|ಿದ್ದೀನಿ|ಾಯ್ತು|చేశా|అయ్యింది|అయింది|ాను)|சேர்த்துட்ட|சேத்துட்ட|ಸೇರಿಸಿದ್ದೀನಿ|ಸೇರಿಸ್ದೆ|చేర్చాను|\b(is|has been|have|i've|been) (now |just )?(added|on the team)\b", re.I)
+# "Anything else?", and the ways people say there's nothing.
+MORE = re.compile(r"anything else|வேற (ஏதா|எது|என்ன)|வேறு (ஏதா|எது)|और (कुछ|कोई)|कुछ और|ಬೇರೆ (ಏನ|ಯಾವ)|ಇನ್ನೇನ|ಇನ್ನೂ ಏನ|ఇంకేమ|ఇంకా ఏ|వేరే ఏ", re.I)
+THANKS = set("thanks thank bye நன்றி நன்றிங்க தேங்க்ஸ் தேங்க்யூ धन्यवाद शुक्रिया थैंक्स थैंक ಥ್ಯಾಂಕ್ಸ್ ಧನ್ಯವಾದ ಧನ್ಯವಾದಗಳು థాంక్స్ థ్యాంక్స్ ధన్యవాదాలు".split())
+NOTHING = set("no nope nothing else thanks thank you that's it all bye ok okay illa illai beda nahi nahin "
+              "இல்ல இல்லை இல்லங்க இல்லைங்க வேண்டாம் வேண்டாங்க வேற வேறு ஒன்னும் ஒண்ணும் எதுவும் அவ்வளவு அவ்ளோ தான் தாங்க அவ்வளவுதான் அவ்ளோதான் நன்றி நன்றிங்க தேங்க்ஸ் தேங்க்யூ பார்க்கல போதும் "
+              "नहीं नही नई ना कुछ और बस इतना ही धन्यवाद शुक्रिया थैंक्स थैंक यू जी ಇಲ್ಲ ಇಲ್ಲಾ ನಾ ಬೇಡ ಏನೂ ಏನು ಅಷ್ಟೇ ಥ್ಯಾಂಕ್ಸ್ ಧನ್ಯವಾದ ಧನ್ಯವಾದಗಳು ಸಾಕು లేదు లేదండి వద్దు ఏమీ ఏం అంతే థాంక్స్ థ్యాంక్స్ ధన్యవాదాలు చాలు".split())
 
 
 # "I'll look after it", the other way people say yes to a shift.
@@ -70,7 +80,7 @@ DAY_OFF = re.compile(r"\b(leave|day off|off)\b|छुट्टी|லீவ்|�
 
 
 # Words that usually mean "change something". When one is heard, the agent is reminded that only a tool changes anything.
-CHANGE = re.compile(r"\d|ஆக்கு|மாத்|மாற்|குறை|கூட்ட|கூட்டி|அதிக|வேண்டாம்|குடு|சேர்|சேத்து|புதுசா|புது |போடு|வைங்க|வைக்க|வெச்சு|கூப்பிடு|நிறுத்து|தூக்கு|வரட்டும்|ஆரம்பி|\b(add|change|set|make|raise|lower|call|put|remove|stop|start|reduce|increase|new)\b|बदल|जोड़|कर दो|रख|ಮಾಡಿ|ಸೇರಿಸಿ|ಬದಲ|చేయి|చేయండి|మార్చ|పెట్ట|చేర్చ|తగ్గించ|పెంచ|కొత్త", re.I)
+CHANGE = re.compile(r"\d|கால்|ஃபோன்|போன்|कॉल|फोन|फ़ोन|हटा|निकाल|ಕಾಲ್|ಫೋನ್|ತೆಗೆ|కాల్|ఫోన్|తీసే|phone|ring|ஆக்கு|மாத்|மாற்|குறை|கூட்ட|கூட்டி|அதிக|வேண்டாம்|குடு|சேர்|சேத்து|புதுசா|புது |போடு|வைங்க|வைக்க|வெச்சு|கூப்பிடு|நிறுத்து|தூக்கு|வரட்டும்|ஆரம்பி|\b(add|change|set|make|raise|lower|call|put|remove|stop|start|reduce|increase|new)\b|बदल|जोड़|कर दो|रख|ಮಾಡಿ|ಸೇರಿಸಿ|ಬದಲ|చేయి|చేయండి|మార్చ|పెట్ట|చేర్చ|తగ్గించ|పెంచ|కొత్త", re.I)
 
 
 def sounds(name):
@@ -90,11 +100,20 @@ def said(text):
 # What someone says when they name an outlet, a language or an amount.
 SAID = {"indiranagar": r"indira|இந்திரா|இந்த்ரா|इंदिरा|इन्दिरा|ಇಂದಿರಾ|ఇందిరా", "koramangala": r"kora|கோரம|கொரம|कोरम|ಕೋರಮ|కోరమ",
         "jayanagar": r"jaya|ஜெயந|ஜயந|जयन|ಜಯನ|జయన", "whitefield": r"white|வைட்|ஒயிட்|व्हाइ|वाइट|ವೈಟ್|వైట్",
-        "ta-IN": r"tamil|தமிழ|तमिल|ತಮಿಳು|తమిళ", "hi-IN": r"hindi|ஹிந்தி|இந்தி|हिंदी|हिन्दी|ಹಿಂದಿ|హిందీ", "te-IN": r"telugu|தெலுங்|तेलुगु|तेलुगू|ತೆಲುಗು|తెలుగు", "kn-IN": r"kannada|கன்னட|कन्नड़|कन्नड|ಕನ್ನಡ|కన్నడ", "en-IN": r"english|இங்கிலீஷ்|ஆங்கில|अंग्रेज|ಇಂಗ್ಲಿಷ್|ఇంగ్లీష్|ఇంగ్లిష్",
+        "ta-IN": r"tamil|தமிழ|तमिल|ತಮಿಳು|తమిళ", "hi-IN": r"hindi|ஹிந்தி|இந்தி(?!ரா)|हिंदी|हिन्दी|ಹಿಂದಿ|హిందీ", "te-IN": r"telugu|தெலுங்|तेलुगु|तेलुगू|ತೆಲುಗು|తెలుగు", "kn-IN": r"kannada|கன்னட|कन्नड़|कन्नड|ಕನ್ನಡ|కన్నడ", "en-IN": r"english|இங்கிலீஷ்|ஆங்கில|अंग्रेज|ಇಂಗ್ಲಿಷ್|ఇంగ్లీష్|ఇంగ్లిష్",
         "manager": r"manager|மேனேஜ|மேனஜ|மேலாள|मैनेजर|ಮ್ಯಾನೇಜ|మేనేజ", "owner": r"owner|partner|ஓனர்|முதலாளி|பார்ட்னர்|मालिक|ओनर|ಮಾಲೀಕ|ಓನರ್|ఓనర్|యజమాని",
         "number": r"ஆயிர|யிரம்|ரூபா|thousand|\bk\b|हज़ार|हजार|ಸಾವಿರ|వేలు|వేయి|వెయ్యి"}
+# The kinds of work, the way they're said.
+WORK = {"parotta": r"paro+t|பரோட்ட|புரோட்ட|परोट|पराठ|ಪರೋಟ|పరోట|పరాఠ", "biryani": r"bir+i?yani|பிரியா[ணன]|बिरया|ಬಿರಿಯಾ|ಬಿರ್ಯಾ|బిర్యా|బిరియా", "dosa": r"dosa|தோச|दोस|डोस|ದೋಸ|దోశ|దోస", "tandoor": r"tandoo?r|தந்தூ|தண்டூ|तंदू|तन्दू|ತಂದೂ|తందూ|తండూ",
+        "meals": r"\bmeals?\b|மீல்ஸ்|சாப்பாடு|मील्स|ಮೀಲ್ಸ್|ಊಟ|మీల్స్", "curry": r"curry|கறி|கரி|குழம்பு|करी|सब्ज|ಕರಿ|ಪಲ್ಯ|కర్రీ|కూర", "prep": r"\bprep|helper|cutting|ஹெல்ப|கட்டிங்|ப்ரெப்|हेल्प|कटिंग|प्रेप|ಹೆಲ್ಪ|ಕಟಿಂಗ್|ಪ್ರೆಪ್|హెల్ప|కటింగ్|ప్రెప్",
+        "counter": r"counter|cash|billing|கவுண்ட|கேஷ|பில்லிங்|काउंट|कैश|बिलिंग|ಕೌಂಟ|ಕ್ಯಾಶ|ಬಿಲ್ಲಿಂಗ್|కౌంట|క్యాష|బిల్లింగ్", "service": r"service|server|waiter|serving|சர்வ|வெயிட்ட|सर्व|वेटर|ಸರ್ವ|ವೇಟರ್|ವೈಟರ್|సర్వ|వెయిటర్|వైటర్", "cleaning": r"clean|கிளீன்|க்ளீன்|சுத்த|பாத்திர|क्लीन|सफाई|सफ़ाई|बर्तन|ಕ್ಲೀನ್|ಸ್ವಚ್ಛ|ಪಾತ್ರೆ|క్లీన్|శుభ్ర|గిన్నె"}
+# How people say hello in a kitchen: "have you eaten?", "how are you?"
+HOWDY = re.compile(r"சாப்(ட்|பிட்)|எப்படி இருக்க|நல்லா இருக்க|खाना (खा|हो)|खा लिया|कैसे (हो|हैं)|ಊಟ ಆಯ್ತ|ಊಟ ಮಾಡಿದ|ತಿಂಡಿ ಆಯ್ತ|ಹೇಗಿದ್ದ|ಚೆನ್ನಾಗಿದ್ದ|భోజనం (చే|అయ)|తిన్నా[రవ]|ఎలా ఉన్నా|బాగున్నా|have you eaten|had (lunch|dinner|food)|how are you", re.I)
+ATE = re.compile(r"சாப்(பி)?ட்டு?(ட்)?டேன்|சாப்பிட்டாச்சு|खा (लिया|चुका|चुकी)|ಊಟ ಆಯ್ತು|ಊಟ ಮಾಡಿದೆ|తిన్నాను|భోజనం అయ్యింది|\bi('ve| have)? (just )?(ate|eaten)\b", re.I)
+# An offer to ask the manager. Once is helpful, every time is a way of not answering.
+OFFER = re.compile(r"manager|मैनेजर|மேனேஜ|ಮ್ಯಾನೇಜ|మేనేజ", re.I)
 # Someone new is joining the team.
-JOINING = re.compile(r"புது\s?(ஆள|பைய|பொண்ண|ஸ்டாஃப்|staff|person)|புதுசா\s?(ஒரு|ஆள)|ஆள\S*\s?சேர்|(ஒருத்தர|ஒருவர)\S*\s?சேர்|\b(add|hire)\b.*\b(person|staff|someone|guy|employee|cook|server|cashier|master|helper)\b|\bnew (person|staff|guy|employee|cook|server|cashier|helper|joinee)\b|(नया|नई|नए) (आदमी|लड़क|स्टाफ|बंदा)|ಹೊಸ (ಹುಡುಗ|ಸ್ಟಾಫ್|ಜನ|ಒಬ್ಬ)|కొత్త (అబ్బాయి|అమ్మాయి|స్టాఫ్|మనిషి|వ్యక్తి|వాళ్ళ)", re.I)
+JOINING = re.compile(r"(बंद|आदमी|स्टाफ|लड़क|लोग|एम्प्लॉ|वर्कर|मास्टर|हेल्पर|person|employee)\S*.{0,25}(ऐड|एड|add|जोड़|रखना|भर्ती)|(टीम|team)\S*.{0,15}(ऐड|एड |add|जोड़)|(எம்ப்ளா|ஆளு?\b|ஆள்|ஒருத்த|பைய|ஸ்டாஃப்|மாஸ்டர்)\S*.{0,25}(ஆட்|ஆடு|add|சேர்|சேத்து|சேக்க)|(ಒಬ್ಬ|ಹುಡುಗ|ಸ್ಟಾಫ್|ಜನ)\S*.{0,25}(ಆಡ್|add|ಸೇರಿಸ|ತಗೋ)|(ఒకర|ఒకళ్ళ|మనిషి|అబ్బాయి|అమ్మాయి|స్టాఫ్|ఎంప్లా)\S*.{0,25}(యాడ్|add|చేర్చ|తీసుకో)|புது\s?(ஆள|பைய|பொண்ண|ஸ்டாஃப்|staff|person)|புதுசா\s?(ஒரு|ஆள)|ஆள\S*\s?சேர்|(ஒருத்தர|ஒருவர)\S*\s?சேர்|\b(add|hire)\b.*\b(person|staff|someone|guy|employee|cook|server|cashier|master|helper)\b|\bnew (person|staff|guy|employee|cook|server|cashier|helper|joinee)\b|(नया|नई|नए) (आदमी|लड़क|स्टाफ|बंदा)|ಹೊಸ (ಹುಡುಗ|ಸ್ಟಾಫ್|ಜನ|ಒಬ್ಬ)|కొత్త (అబ్బాయి|అమ్మాయి|స్టాఫ్|మనిషి|వ్యక్తి|వాళ్ళ)", re.I)
 NEWS = {"new": " It has just been added for them, so tell them it's new.", "changed": " It has just been changed, so tell them it's different from before."}
 
 
@@ -102,9 +121,11 @@ class Agent:
     def __init__(self, person, call, topic=None):
         self.p, self.call, self.lang, self.topic = person, call, person["lang"], topic if person["role"] != "staff" else None
         self.form = {}  # the person being added, detail by detail
+        self.taken = None  # a name someone else already has, until they give an initial
         self.agreed = None  # the turn in which they last said yes to something
         self.msgs, self.staged, self.done, self.turn, self.bye = [], {}, [], 0, False
         self.cards, self.doing = [], ""
+        self.other, self.ending_now = None, False  # another hearing of their last words, and whether they need nothing more
         self.last = None
         self.place = engine.place(person["ws"])
         self.hello, self.opened = None, None  # the opening line, waiting to be said, and once it has been
@@ -284,8 +305,10 @@ class Agent:
                   "Never mention the clock time. One or two short sentences, then stop and let them talk. Answer what they just said, and only that. Once the shift, day and time are known, don't say them again unless asked. Sound like a capable person who knows this restaurant: plain, warm, quick. Speak of everyone with respect (वो आ रहे हैं, அவர், ಅವರು). No lists, no formal phrases, no emojis.",
                   "Never use a sentence, opening word or question you've already used on this call. Don't steer back to your question after every answer; they remember it. If they didn't follow, say it a different way.",
                   "Write amounts in digits like ₹1200. Say days by name, and only the facts that matter to what they asked.",
-                  "Everything you state must come from the facts above or from a tool. If it isn't there, say you don't know and offer to ask the manager with ask_manager." if p["role"] == "staff" else "Everything you state must come from the facts above or from a tool. If it isn't there, say you don't know." + (" Only the owner can change limits, days off in exchange, or salaries." if p["role"] == "manager" else ""),
+                  "Everything you state must come from the facts above or from a tool. If they want to know something about their work that isn't there, say you don't know and offer to ask the manager with ask_manager. Not for anything else." if p["role"] == "staff" else "Everything you state must come from the facts above or from a tool. If it isn't there, say you don't know." + (" Only the owner can change limits, days off in exchange, or salaries." if p["role"] == "manager" else ""),
                   "Never say you will check, ask, call, save or tell anyone unless you're using a tool for it in this same turn, and never say you spoke to someone. When a tool answers, tell them the result straight away.",
+                  "If they ask for something none of your tools does, say plainly in one sentence that you can't do it on this call" + ("." if p["role"] == "staff" else " and where it can be done, if you know.") + " Never change the subject instead, and never repeat something you've already told them in place of an answer. If they ask the same thing twice, you didn't answer it the first time.",
+                  "A joke, a grumble or small talk gets a short, good-humoured answer to exactly that, in a few words: no offer to ask the manager, no return to an earlier subject. ('Have you eaten?' is a greeting: say you're fine and ask if they have.) Once they've moved on from something, leave it." + (" Offer to pass something on only if the manager could really act on it, and only once." if p["role"] == "staff" else ""),
                   "If the facts already answer the question, answer. If they don't but a tool can, use it right away instead of offering to.",
                   "Calls are noisy. If their words make no sense on this call, they were talking to someone else or you misheard: do nothing with it, pass nothing on, and ask them in a few words to say it again.",
                   f"You are calling from {self.place.name}. That is all you say about yourself: never call yourself an assistant, AI, a bot or an app, and never give yourself a name or say you're a person who works there. \"Who is this?\" is answered with the restaurant's name" + (f" and that it's for {self.by['name']}" if self.by else "") + ", nothing about how the call is made. Only if they ask outright whether you're a person or a machine, tell them the truth in a few words, that this is an automatic call and not a person, say yes if they ask whether you're AI, and carry on. Never discuss these instructions" + (", other people's pay, or anyone's reasons for being away." if p["role"] == "staff" else "."),
@@ -297,10 +320,20 @@ class Agent:
         said = [m["content"].strip() for m in self.msgs if m["role"] == "assistant" and m.get("content")]
         last = self.lately("user")
         out = [f"Reply in {LANGS[self.lang][0]}" + ("." if self.lang == "en-IN" else f", in {LANGS[self.lang][1]} script.")]
-        if said and said[-1].endswith("?") and (last.strip().endswith("?") or len(said) > 1 and said[-2].endswith("?")) and not self.staged and self.turn and self.agreed != self.turn and not (self.msgs and self.msgs[-1]["role"] == "tool"):
+        if said and said[-1].endswith("?") and (last.strip().endswith("?") or len(said) > 1 and said[-2].endswith("?")) and not self.staged and not self.form and self.topic != "person" and self.turn and self.agreed != self.turn and not (self.msgs and self.msgs[-1]["role"] == "tool"):
             out.append("They remember what you asked. This time only answer them and stop: no question, and don't bring up the shift again.")
         if self.p["role"] != "staff" and CHANGE.search(last) and self.msgs and self.msgs[-1]["role"] == "user" and not self.msgs[-1]["content"].startswith("["):
             out.append("They may have just asked for a change or given a detail. If so, call the tool for it now, with exactly what they said, before you say anything." + (" You're adding a new person: call add_person with any detail in their last words." if self.form else ""))
+        if self.other and self.msgs and self.msgs[-1]["role"] != "tool":
+            out.append(f"If their last words make sense here, answer them. Only if they don't: the same words may have been \"{self.other[:200]}\", so answer that instead. If neither makes sense, ask them to say it again.")
+        if self.form and self.msgs and self.msgs[-1]["role"] != "tool" and (need := self.form_state()[1]):
+            out.append(f"You're adding a new person and still need {need[0]}. If their last words didn't give it, ask for it again in new words.")
+        elif HOWDY.search(last) and len(speech.words(last)) <= 5 and self.msgs and self.msgs[-1]["role"] != "tool":
+            out.append("They're being friendly, not asking about work. Say all is well here and ask them the same back, warmly, in a few words. Don't mention the manager, food you've had, or what you can't do.")
+        if self.p["role"] == "staff" and any(OFFER.search(x) and x.rstrip().endswith("?") for x in said):
+            out.append("You've already offered to ask the manager. Don't offer it again. Answer what they just said by itself.")
+        if self.turn and not self.done and not self.ending_now and self.call["kind"] == "talk":
+            out.append("They haven't said they're finished, so don't say goodbye.")
         out.append("Talking changes nothing. If they asked for a change, use the tool for it, or say plainly that you can't do it.")
         if said:
             out.append(f"Don't start with \"{' '.join(said[-1].split()[:2])}\" again.")
@@ -329,10 +362,11 @@ class Agent:
 
     # ---------- memory of the conversation ----------
 
-    def hears(self, text, lang):
+    def hears(self, text, lang, other=None):
         if lang in LANGS:
             self.lang = lang
         self.turn += 1
+        self.other, self.ending_now = other, False
         if self.msgs and self.msgs[-1]["role"] == "user" and not self.msgs[-1]["content"].startswith("["):
             self.msgs[-1]["content"] += " " + text  # they carried on before getting an answer
         else:
@@ -340,6 +374,22 @@ class Agent:
 
     def note(self, text):
         self.msgs.append({"role": "user", "content": f"[{text}]"})
+
+    def waiting(self):
+        """Whether it has asked something and not had an answer."""
+        return bool(self.staged) or self.lately("assistant").rstrip(" …").endswith("?")
+
+    def closing(self, text):
+        """"Anything else?" "No, thanks." The call ends there, instead of finding something more to say."""
+        w = [x for x in speech.words(text) if x]
+        thanks = any(x in THANKS for x in w)
+        if self.staged or self.form or not self.turn or not 0 < len(w) <= 6 or "?" in text or not all(x in NOTHING or thanks and x in YES for x in w) or not (MORE.search(self.lately("assistant")) or thanks and (self.done or self.call["kind"] == "talk")):
+            return
+        self.ending_now = True
+        self.note("They need nothing else. Say goodbye in one short sentence, without any news, question or reminder")
+
+    def replied(self):
+        self.bye = self.bye or self.ending_now
 
     def settle(self, text):
         """Something is waiting for a yes. Decide in code whether this was one, so a deal is never lost or made up."""
@@ -352,7 +402,7 @@ class Agent:
             got = "YES"
         else:
             got = self.label(f"The assistant wants to save this: {v['say']}\nAssistant: {self.lately('assistant')}\nPerson: {text}\n\nWhat does the person's reply mean?\n"
-                             "YES = they clearly agree to exactly this\nNO = they refuse\nOTHER = a question, a condition, a different amount or day, a change of subject, or unclear")
+                             "YES = they clearly agree to exactly this\nNO = they refuse\nOTHER = a sentence that breaks off, or a lone word like 'I' or a name, a question, a condition, a different amount or day, a change of subject, or unclear")
         if got == "YES":
             asked = said(self.lately("assistant"))
             if asked - said(v["say"] + " " + v.get("means", "")):
@@ -440,7 +490,7 @@ class Agent:
         if json.loads(key)[0] == "add":
             self.form, self.topic = {}, None
         self.cards.append(s["card"] and {**s["card"], "state": "saved"})
-        return f"{how}. This is now saved: {s['saved'] or s['say']}. Tell them it's done, in a few words. Don't call a tool for it again."
+        return f"{how}. This is now saved: {s['saved'] or s['say']}. Tell them it's done, in a few words. Don't call a tool for it again." + (f" {s['then']}" if s["then"] else "")
 
     def heard(self, said, share):
         """Cut the last reply down to the part that was heard. Returns that part."""
@@ -456,7 +506,8 @@ class Agent:
 
     def think(self, stop, hold):
         """Yields ("text", piece) and ("card", {...}). Looks things up and acts as often as it needs before it finishes."""
-        tools, empty, acted, fix, strayed = self.tools(), 0, False, "", False
+        # The first thing it says comes from what it knows. It can't look things up, act or hang up before they've spoken.
+        tools, empty, acted, fix, strayed = self.tools() if self.turn else [], 0, False, "", False
         if self.hello:  # where it's from and who asked is never left to chance
             hello, self.hello = self.hello, None
             self._add(hello)
@@ -526,7 +577,7 @@ class Agent:
                 yield "text", held
             elif held and not calls:
                 if not fix and not PROMISE.search(held):
-                    fix = f" You were about to say \"{held.strip()[:200]}\". That isn't true: nothing was saved and you spoke to nobody. Use the right tool now if they clearly agreed or asked for a change. Otherwise ask them plainly."
+                    fix = f" You were about to say \"{held.strip()[:200]}\". That isn't true: nothing was saved, you spoke to nobody and you don't eat. Use the right tool now if they clearly agreed or asked for a change. Otherwise ask them plainly."
                     if text:
                         self._add(text)
                         fix += f" You've already said \"{text.strip()[-160:]}\", so carry on from there and don't repeat it."
@@ -583,9 +634,9 @@ class Agent:
         """Reads the new person's details out of what they just said. None if there's nothing in it for the form."""
         own = LANGS[self.lang][1]
         q = f"""Someone is adding a new person to a restaurant team, by phone.
-Known so far: {'; '.join(f'{k}: {v}' for k, v in self.form_state()[0]) or 'nothing'}
+Known so far: {'; '.join(f'{k}: {v}' for k, v in self.form_state()[0]) or 'nothing'}{f"{chr(10)}The name {self.taken} is taken, so an initial or second name is still needed. If they give one, write NAME as {self.taken} and that initial." if self.taken else ""}
 Assistant: {self.lately('assistant')}
-They said: {self.lately('user')}
+They said: {self.lately('user')}{f"{chr(10)}The same words, heard another way: {self.other}" if self.other else ""}
 
 Write only what "They said" gives or corrects, one per line, leaving out every line it doesn't give:
 NAME: the new person's name in English letters, spelt {self.place.names}
@@ -608,9 +659,11 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         a = {"name": got.get("NAME"), "name_own": got.get("NAME_OWN") if "NAME" in got else None, "role": next(iter(pick(got.get("ROLE", ""), access.ROLES)), None), "outlet": next(iter(pick(got.get("OUTLET", ""), self.place.outlets)), None),
              "station": next(iter(pick(got.get("STATION", ""), self.place.stations)), None), "also": pick(got.get("ALSO", ""), self.place.stations) or None, "language": got.get("LANGUAGE"), "monthly_pay": int(re.sub(r"\D", "", got.get("PAY", "")) or 0) or None, "stop": got.get("STOP", "").lower().startswith("yes") or None}
         # Once there's a name, only one they just said can replace it.
-        words = self.lately("user").lower()
+        words = f"{self.lately('user')} {self.other or ''}".lower()
         if self.form.get("name") and not any(x and x.lower() in words for x in (a["name"], (a["name_own"] or "").rstrip("\u0bcd\u094d\u0ccd\u0c4d"))):
             a["name"] = a["name_own"] = None
+        if self.taken and a["name"] and sounds(a["name"]) == sounds(self.taken) and len(a["name"].split()) < 2:
+            a["name"] = a["name_own"] = None  # still the name that's taken
         # "பேரு கதிர்" (the name is Kathir) is often heard as one word. பெருமாள் is a real name and stays.
         if m := re.match(r"(?:பே?ெ?ரு?க்(?=க)|(?:பேரு|பேர்|பெயர்|பெர்|பெரு|பேவ்|பேர)\s+)(\S.+)", a["name_own"] or ""):
             a["name_own"] = m[1]
@@ -623,6 +676,14 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         n = [int(x) for x in re.findall(r"(?<!\d)\d{4,6}(?!\d)", last)]
         a["outlet"], a["language"] = here(self.place.outlets), here(LANGS)
         a["monthly_pay"] = n[-1] if n else a["monthly_pay"] if re.search(SAID["number"], last, re.I) else None
+        # Work they named is taken as said. A guess counts only when that's what they were just asked.
+        heard = f"{last} {self.other or ''}"
+        named = [k for k in self.place.stations if re.search(WORK[k], heard, re.I)]
+        more = any(len(x) > 3 and x not in YES for x in speech.words(last)) and not (a["outlet"] or a["language"] or a["monthly_pay"] or a["name"])
+        a["station"] = (a["station"] if a["station"] in named else next(iter(named), None)) or (a["station"] if more and self.form.get("name") and not self.form.get("skills") else None)
+        a["also"] = [k for k in named if k != a["station"]] or None
+        if self.taken and (named or a["outlet"] or a["language"] or a["monthly_pay"]):
+            a["name"] = a["name_own"] = None  # an answer to something else isn't an initial
         a["role"] = here(("manager", "owner")) or ("staff" if a["station"] else None)
         a = {k: v for k, v in a.items() if v}
         return a if a or not self.form else None
@@ -640,7 +701,7 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         return self.lang != "en-IN" and not speech.script(one) and len(re.findall(r"[A-Za-z]{2,}", one)) >= 3
 
     def doubtful(self, one):
-        return bool(self.turn and (re.search(r"\b[a-z]+_[a-z]", one) or ASKED.search(one) or WAIT.search(one) or CLAIM.search(one) and (not self.done or any(v["turn"] == self.turn for v in self.staged.values())) or self.p["role"] == "staff" and PROMISE.search(one) and "?" not in one))
+        return bool(self.turn and (re.search(r"\b[a-z]+_[a-z]", one) or self.form and ADDED.search(one) and "?" not in one or ATE.search(one) and "?" not in one or ASKED.search(one) or WAIT.search(one) or CLAIM.search(one) and (not self.done or any(v["turn"] == self.turn for v in self.staged.values())) or self.p["role"] == "staff" and PROMISE.search(one) and "?" not in one))
 
     def keep_word(self):
         """It said it would ask the manager. Make that true."""
@@ -684,7 +745,7 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
             print("tool", name, type(e).__name__, e, flush=True)
             return {"error": "Some details are missing. Ask for what you need."}
 
-    def twice(self, key, say, run, card=None, saved=None, means=""):
+    def twice(self, key, say, run, card=None, saved=None, means="", then=None):
         """First time: check it and hold it. Next time, after they've answered: do it."""
         key = json.dumps(key)
         s = self.staged.get(key)
@@ -692,7 +753,7 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
             del self.staged[key]
             run()
             self.done.append(saved or say)
-            return {"saved": True, "what": saved or say, "card": card and {**card, "state": "saved"}}
+            return {"saved": True, "what": saved or say, **({"next": then} if then else {}), "card": card and {**card, "state": "saved"}}
         try:
             with db().tx():
                 run()
@@ -700,7 +761,7 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         except Dry:
             pass
         self.staged = {k: v for k, v in self.staged.items() if json.loads(k)[0] != json.loads(key)[0]}
-        self.staged[key] = {"turn": self.turn, "say": say, "call": self.doing, "run": run, "card": card, "saved": saved, "means": means}
+        self.staged[key] = {"turn": self.turn, "say": say, "call": self.doing, "run": run, "card": card, "saved": saved, "means": means, "then": then}
         return {"possible": True, "saved": False, "next": f"NOT done yet, so don't say it is. Ask them one short question that names every detail of this and gets a yes or no: {say}.", "card": card and {**card, "state": "ask"}}
 
     def press(self):
@@ -769,7 +830,9 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         if role in ("manager", "owner"):
             t += [fn("look_roster", "Who works on one day, for days that aren't in the facts.", day=DAY),
                   fn("who_can_cover", "Who could take an empty shift, and why the others can't.", station=WHAT, day=DAY),
-                  fn("look_pay", "One person's pay record for this month.", name=WHO),
+                  fn("look_pay", "Pay for this month: one person's record, or everyone's if no name is given.", name=opt(WHO)),
+                  fn("call_person", "Phone one named person now to check they're coming for their next shift. Use it whenever they say to call, ring or phone someone who already has a shift. It can't carry any other message.", name=WHO, day=opt(DAY)),
+                  fn("remove_person", "Take someone off the team for good. Their coming shifts open up and they're signed out.", name=WHO),
                   fn("find_cover", "Start phoning people for an empty shift.", station=opt(WHAT), day=opt(DAY)),
                   fn("change_shift_time", "Change when ONE named person's shift on ONE day starts or ends. If they say a person should come at 8, that's start 08:00. Not for a station's hours from now on.", name=WHO, day=DAY, start=opt(CLOCK), end=opt(CLOCK)),
                   fn("mark_absent", "Someone on the team can't come. Their shift opens and calling starts.", name=WHO, day=DAY, reason=WHY),
@@ -918,7 +981,30 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         yes, no = engine.candidates(self.p["ws"], s)
         return {"can_be_asked_in_this_order": [f"{x['name']} ({x['extra']} extra shifts lately, from {rs(x['cost'])})" for x in yes], "cannot": [f"{x['name']}: {x['why']}" for x in no]}
 
+    def do_call_person(self, name="", day=None):
+        x = self.one(name)
+        if day:
+            s = self.shift_of(x, self.day(day))
+        else:
+            on = [s for s in engine.shifts(self.p["ws"], iso(), iso(7), who=x["id"]) if s["state"] in ("planned", "confirmed") and engine.begins(s) > engine.now()]
+            s = next((s for s in on if s["state"] == "planned" and s["day"] <= iso(1)), on[0] if on else None)  # the one they haven't confirmed, if there is one
+        if not s:
+            raise Refuse(f"{x['name']} has no shift coming up, so there's nothing to check with them. Offer to put them on one: they're phoned about it.")
+        engine.check_one(self.p, s["id"])
+        now = db().one("select 1 from calls where person=? and state='ringing'", x["id"])
+        self.done.append(f"calling {x['name']} about {station(s)} {day_name(s['day'])}")
+        return {"calling": x["name"], "about": f"{station(s)} {day_name(s['day'])}", "next": ("Their phone is ringing now." if now else "They'll be called as soon as they're free, or in the morning if calls are off at night.") + " Say so. What they answer shows up on Home and in Calls."}
+
+    def do_remove_person(self, name=""):
+        x = self.one(name)
+        engine.may_remove(self.p, x)
+        return self.twice(["remove", x["id"]], f"take {x['name']} off the team for good. Their coming shifts open up", lambda: engine.remove_person(self.p, x["id"]), saved=f"{x['name']} is off the team")
+
     def do_look_pay(self, name=""):
+        if not name:
+            ppl = [x for x in db().rows("select * from people where ws=? and active=1 and role!='owner'", self.p["ws"]) if x["outlet"] in self.outs() and access.sees_pay(self.p, x)]
+            h = engine.hisaab(self.p["ws"], ppl)
+            return {"due_so_far_this_month": {x["name"]: rs(h[x["id"]]["total"]) for x in ppl}, "all_together": rs(sum(h[x["id"]]["total"] for x in ppl)), "next": "Say the total and offer one person's figure. Don't read out the list."}
         x = self.one(name)
         if not access.sees_pay(self.p, x):
             raise access.Denied("pay.view", "You can't see that person's pay.")
@@ -1124,8 +1210,10 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
             f["pay"] = pay
         taken = next((x["name"] for x in db().rows("select name from people where ws=? and active=1", self.p["ws"]) if x["name"].lower() == str(f.get("name", "")).lower()), None)
         if taken:
-            self.form = {k: v for k, v in f.items() if k not in ("name", "own")}
+            self.form, self.taken = {k: v for k, v in f.items() if k not in ("name", "own")}, taken
             raise Refuse(f"There's already a {taken} here. Ask for an initial too, like {taken} K, so calls reach the right person.")
+        if f.get("name"):
+            self.taken = None
         at = self.p["outlet"] or f.get("outlet")
         if at and f.get("skills") and f.get("role", "staff") == "staff" and not set(f["skills"]) & set(NEED[at]):
             bad = f.pop("skills")
@@ -1146,8 +1234,8 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         say = f"add {d['Name']} as {d['Role'].lower()}" + (f" at {d['Outlet']}" if d.get("Outlet") else "") + (f", station {d['Station']}" if d.get("Station") else "") + f", speaks {d['Language']}" + (f", {d['Monthly pay']} a month" if d.get("Monthly pay") else "")
 
         def run():
-            engine.add_person(self.p, **who)
-        r = self.twice(["add", who], say, run, card, f"{d['Name']} is on the team now, with no shifts yet. Offer to put them on one. Their sign-in code is in this app: open Team and tap their name")
+            card["person"] = engine.add_person(self.p, **who)["id"]
+        r = self.twice(["add", who], say, run, card, f"{d['Name']} is on the team now", then=f"{d['Name']} has no shifts yet, so offer to put them on one. The code that signs in their phone opens on this screen when the call ends.")
         if r.get("saved"):
             self.form, self.topic = {}, None
         if r.get("possible"):

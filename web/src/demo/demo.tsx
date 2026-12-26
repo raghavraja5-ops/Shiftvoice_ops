@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { useLocation } from 'wouter'
 import { cn } from '@/lib/format'
 import { useAction } from '@/lib/live'
+import { api } from '@/lib/api'
 import { usePhones, type Phones } from '@/lib/ringing'
 import { demo, PLACES } from '@/lib/session'
 import type { Demo, DemoPerson, Lang, Place } from '@/lib/types'
@@ -15,8 +16,8 @@ const LANG: Record<string, Lang> = { Tamil: 'ta-IN', Hindi: 'hi-IN', Telugu: 'te
 const small = matchMedia('(max-width: 40rem)'), watch = (f: () => void) => { small.addEventListener('change', f); return () => small.removeEventListener('change', f) }
 
 /** The one thing to do next, read from what is really happening in the restaurant. */
-function next(d: Demo, p: Phones): [step: number, text: ReactNode] {
-  const of = (key: string | null) => d.people.find(x => x.key === key), star = of(d.star)!, owner = d.people.find(x => x.role === 'owner')!, c = p.cover, lang = LANG[star.lang] ?? 'en-IN'
+function next(d: Demo, p: Phones, fresh?: string): [step: number, text: ReactNode] {
+  const of = (key: string | null) => d.people.find(x => x.key === key), star = of(d.star) ?? d.people.find(x => x.role === 'staff')!, owner = d.people.find(x => x.role === 'owner')!, c = p.cover, lang = LANG[star.lang] ?? 'en-IN'
   const rings = of(p.ringing), talks = p.talking.map(of).find(x => x?.role === 'staff')
   if (rings) return [2, <>{rings.name}’s phone is ringing. Answer it and speak {rings.lang}, or type.</>]
   if (c?.state === 'calling' && talks) return [2, <>Ask {talks.name}’s caller anything: who it is, what the pay is. Then say yes or no.</>]
@@ -24,6 +25,8 @@ function next(d: Demo, p: Phones): [step: number, text: ReactNode] {
   if (c?.state === 'manager') return [2, <>Nobody has taken it yet. On the iPad, choose someone, offer more pay or run short.</>]
   if (c?.state === 'covered' && c.by) return [3, <>{c.by} is covering for {c.for}. See the roster and pay on the iPad, or press Talk and ask what {c.by} said.</>]
   if (c?.state === 'stopped') return [3, <>{owner.name} chose to run short. Start again to try another way.</>]
+  const added = of(fresh ?? null)
+  if (added) return [1, <>{added.name} is on the iPhone. If {added.name} can do the same work, {added.name}’s phone can ring when {star.name} can’t come.</>]
   return [1, <>On {star.name}’s phone, tap <strong lang={lang} className="font-medium text-ink">{WORDS[lang].cant}</strong>{lang !== 'en-IN' && ' (I can’t come)'} for tomorrow.</>]
 }
 
@@ -31,17 +34,46 @@ function next(d: Demo, p: Phones): [step: number, text: ReactNode] {
 export function DemoPage() {
   const [place, setPlace] = useState(demo.at), [d, setD] = useState(demo.get), [who, setWho] = useState(d?.star ?? ''), [lead, setLead] = useState('vijay'), [at, setAt] = useState<'desk' | 'phone'>('phone')
   const a = useAction(), wide = useWide(), tiny = useSyncExternalStore(watch, () => small.matches), [, go] = useLocation(), was = useRef<string | null>(null)
-  const show = (x: Demo) => { was.current = null; setWho(x.star); setLead('vijay'); setAt('phone'); setD(x) }
+  const show = (x: Demo) => { was.current = null; setFresh(''); setWho(x.star); setLead('vijay'); setAt('phone'); setD(x) }
   const start = (p = place) => a.run('new', async () => { setD(null); show(await demo.start(p)) })
   const now = usePhones(d, () => void start())
   const open = (p: Place) => { if (a.busy || p === place) return; setPlace(p); demo.open(p); const has = demo.get(p); if (has) show(has); else void start(p) }
   useEffect(() => { if (!d) void start() }, []) // eslint-disable-line
   // The phone follows the ringing, but never away from someone who is still talking.
   const busy = now.talking.includes(who)
+  // Someone added on the iPad gets a phone here at once. It opens when their sign-in link is copied or their code is scanned.
+  const [fresh, setFresh] = useState(''), want = useRef<string | null>(null), scanned = useRef<number | null>(null), all = now.people?.join()
+  const opens = (key: string) => { if (!d?.people.some(p => p.key === key)) { want.current = key; return } want.current = null; setFresh(key); pick(key) }
+  useEffect(() => {
+    if (!d || !now.people) return
+    const add = now.people.filter(k => !d.people.some(p => p.key === k)), gone = d.people.filter(p => !now.people!.includes(p.key)), token = d.people.find(p => p.role === 'owner')?.token
+    if (!add.length && !gone.length) return
+    let on = true
+    void Promise.all(add.map(key => api<DemoPerson>('demo/phone', { key }, { token }))).then(got => {
+      if (!on) return
+      const x = { ...d, people: [...d.people.filter(p => !gone.includes(p)), ...got.filter(p => !!p)] }
+      demo.save(x); setD(x)
+      if (gone.some(p => p.key === who)) setWho(x.people.find(p => p.key === x.star)?.key ?? x.people.find(p => p.role === 'staff')!.key)
+      if (gone.some(p => p.key === lead)) setLead(x.people.find(p => p.role === 'owner')!.key)
+    }, () => {})
+    return () => { on = false }
+  }, [all]) // eslint-disable-line
+  useEffect(() => { if (want.current) opens(want.current) }, [d]) // eslint-disable-line
+  useEffect(() => {
+    if (!now.people) { scanned.current = null; return }
+    const at = now.joined?.at ?? 0
+    if (scanned.current !== null && at > scanned.current) opens(now.joined!.key)
+    scanned.current = at
+  }, [now.joined?.at, !now.people]) // eslint-disable-line
+  useEffect(() => {
+    const told = (e: MessageEvent) => { if (e.origin === location.origin && typeof e.data?.signIn === 'string') opens(e.data.signIn) }
+    addEventListener('message', told)
+    return () => removeEventListener('message', told)
+  }) // the newest list of people each time
   useEffect(() => { if (busy) return; if (now.ringing && now.ringing !== was.current && d?.people.some(p => p.key === now.ringing && p.role === 'staff')) setWho(now.ringing); was.current = now.ringing }, [now.ringing, busy]) // eslint-disable-line
   const staff = d?.people.filter(p => p.role === 'staff') ?? [], star = staff.find(p => p.key === d?.star), leads = d?.people.filter(p => p.role === 'owner' || (p.role === 'manager' && p.outlet === star?.outlet)).reverse() ?? []
-  const [step, text] = d ? next(d, now) : [1, 'Opening the restaurant'], id = d?.people[0].token
-  const pick = (key: string) => { const p = d!.people.find(x => x.key === key)!; if (p.role === 'staff') { setWho(key); setAt('phone') } else { setLead(key); setAt('desk') } }
+  const [step, text] = d ? next(d, now, who === fresh ? fresh : undefined) : [1, 'Opening the restaurant'], id = d?.people[0].token
+  function pick(key: string) { const p = d!.people.find(x => x.key === key)!; if (p.role === 'staff') { setWho(key); setAt('phone') } else { setLead(key); setAt('desk') } }
   const option = (p: DemoPerson) => <option key={p.key} value={p.key}>{p.name}, {p.role === 'staff' ? `${p.lang}, ${p.title.toLowerCase()}` : p.role_name.toLowerCase()}</option>
   return (
     <div className="flex h-dvh flex-col bg-well">

@@ -6,6 +6,9 @@ import type { CrewState, Demo, LeadState, Place, State } from './types'
 /** The person shown inside one of the drawn devices of the demo. Nobody can switch there. */
 export const FRAME = new URLSearchParams(location.search).get('as')
 
+/** Tells the demo page around this device whose sign-in link was just used, so the drawn iPhone opens as them. */
+export const signIn = (person: string) => { if (FRAME && parent !== window) parent.postMessage({ signIn: person.split('.').at(-1) }, location.origin) }
+
 /** One signed-in person on this screen: their live data and everything they can do. */
 export class Session {
   outlet = ''
@@ -33,6 +36,7 @@ export const demo = {
   get: (place: Place = at()): Demo | null => all()[place] ?? null,
   of: (token: string): Demo | null => Object.values(all()).find(d => d.people.some(p => p.token === token)) ?? null,
   open: (place: Place) => saved.set(AT, place),
+  save: (d: Demo) => saved.set(KEY, { ...all(), [d.place]: d }),
   clear: () => saved.set(KEY, { ...all(), [at()]: undefined }),
   async start(place: Place = at()): Promise<Demo> { const d = (await api<Demo>('demo', { place }))!; saved.set(AT, place); saved.set(KEY, { ...all(), [place]: d }); return d },
 }

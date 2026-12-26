@@ -1,5 +1,6 @@
 import { CheckIcon, MicrophoneIcon, MicrophoneSlashIcon, PaperPlaneRightIcon, PhoneDisconnectIcon, PhoneIcon } from '@phosphor-icons/react'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useLocation } from 'wouter'
 import { cn, hours } from '@/lib/format'
 import { SessionContext } from '@/lib/session'
 import type { Call, Lang } from '@/lib/types'
@@ -16,7 +17,13 @@ export function CallLayer({ children, auto }: { children: ReactNode; auto?: bool
   const [live, setLive] = useState<{ c: LiveCall; ring: Call | null } | null>(null), [gone, setGone] = useState<string | null>(null)
   const ring = d.ring && d.ring.id !== gone && !live ? d.ring : null
   const start = useCallback((r: Call | null, topic?: Topic) => { setLive({ c: new LiveCall(s.token, r?.id, topic), ring: r }); void s.live.load(true) }, [s]), talk = useCallback((topic?: Topic) => start(null, topic), [start])
-  const close = () => { live?.c.hangUp(); setLive(null); setTimeout(() => void s.live.load(true), 400) }
+  const [, go] = useLocation()
+  const close = () => {
+    const x = live?.c.get().card, added = x?.state === 'saved' ? x.person : undefined
+    live?.c.hangUp(); setLive(null)
+    if (added) go('/team', { state: { added } })
+    setTimeout(() => void s.live.load(true), 400)
+  }
   useEffect(() => () => live?.c.hangUp(), [live])
   return (
     <Talk value={talk}>

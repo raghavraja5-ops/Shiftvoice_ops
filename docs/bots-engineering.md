@@ -6,7 +6,7 @@ The server is in `bot/`, the app is in `web/`. Neither changes nor depends on th
 
 ## What happens when someone can't come
 1. They tell ShiftVoice by voice or tap, or say so when it calls the evening before. If nobody checks in 20 minutes after the start, the search begins by itself.
-2. Code picks who can be asked: knows the station, has had enough rest, isn't working, hasn't done too many extra shifts. Fewest recent extras first, then lowest cost.
+2. Code picks who can be asked: knows the station, has had enough rest, isn't working, hasn't done too many extra shifts. People with no shifts that week come first, then fewest recent extras, then lowest cost.
 3. One phone rings at a time. The agent can offer extra pay or a different day off, inside the owner's limits.
 4. The first clear yes gets the shift. The roster and the pay record change together.
 5. If nobody agrees, the manager sees who was asked and what each said, and chooses: offer more, pick someone, or run short.
@@ -54,6 +54,17 @@ The first line is written in code (`HELLO` in `config.py`): the restaurant's nam
 - The transcript in the person's own language is trusted. The call changes language only for a clear sentence in another one, or when they ask. "Thanks", "okay" and "bye" never change it.
 - A reply in the wrong language or script is held before it's spoken, written again, and translated if it's still wrong.
 - Words that make no sense on the call are ignored, not passed to the manager.
+- Once a call has settled in a language, one sentence in another doesn't move it, because that is often someone else in the room. Two in a row do, and so does asking.
+
+## When the words aren't clear
+These rules are in code (`speech.py`, `live.py`), and each has a test taken from a real call that went wrong.
+- **Paused mid-sentence** ("his name…"): it waits 1.1 seconds for the rest before answering.
+- **A stray sound** written down as one letter is never an answer. If something had been asked, it asks again.
+- **Two hearings that disagree** are both kept. The second is used only if the first makes no sense.
+- **Its own voice** picked up by the microphone is dropped.
+- **"No, thanks" after "anything else?"** ends the call.
+- **It can't act or hang up before the person has spoken.**
+- The record shows each reply once, and only as far as it was heard. English lines are translated with the lines before them.
 
 ## Changing things by voice
 Every limit on the Limits page can be changed by voice, with the same checks as the page.
@@ -61,7 +72,15 @@ Every limit on the Limits page can be changed by voice, with the same checks as 
 2. The owner's yes saves it. A manager's yes sends it to the owner, who agrees on Home or by voice.
 3. A change that would cut someone's rest below the limit is refused.
 
-Adding a person fills a form as they speak: name, role, station, outlet, language, monthly pay. Only details they actually said go in. Everything is read back, and "no, 21,000" corrects it before anything is saved. The agent says so if the pay is far from what others at that station get.
+Adding a person fills a form as they speak: name, role, station, outlet, language, monthly pay. Only details they actually said go in. A job, a name or an outlet is never guessed from an answer to something else. Everything is read back, and "no, 21,000" corrects it before anything is saved. The agent says so if the pay is far from what others at that station get.
+
+By voice, a manager can also have one person called to check they're coming, ask what everyone is owed, and take someone off the team.
+
+## A new person's phone
+1. Adding someone, by form or by voice, brings up their sign-in code. It works once, for a day.
+2. Scanning it or opening the link signs their phone in. The iPad shows that they're signed in.
+3. In `/demo` they're in the iPhone list at once. Copying the link, or scanning it on a real phone, opens the drawn iPhone as them (`POST /api/demo/phone`, only for someone allowed to add that person).
+4. Their pay counts from the day they joined. With no shifts yet, they're called first when a shift at their station opens.
 
 ## Code
 | File | Job |
