@@ -17,7 +17,7 @@ import time
 import traceback
 from collections import defaultdict, deque
 
-from flask import Flask, Response, make_response, request
+from flask import Flask, Response, make_response, redirect, request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.join(HERE, "shiftvoice")
@@ -269,7 +269,7 @@ def api_catalog():
 
 @app.before_request
 def _boot_state():
-    if request.path.startswith("/api/") or request.path in ("/", "/index.html"):
+    if request.path.startswith("/api/") or request.path in ("/", "/index.html", "/console"):
         try:
             _ensure_state()
             if telegram_bot.telegram_token() and telegram_bot.published_host():
@@ -281,6 +281,11 @@ def _boot_state():
 @app.get("/")
 @app.get("/index.html")
 def index():
+    return redirect("/shift-cover", code=302)
+
+
+@app.get("/console")
+def console():
     with open(os.path.join(STATIC_DIR, "index.html"), "rb") as f:
         html = f.read()
     return Response(html, mimetype="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})

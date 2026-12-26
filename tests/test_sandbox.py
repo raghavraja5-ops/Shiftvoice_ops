@@ -32,7 +32,10 @@ class SandboxModeTests(unittest.TestCase):
         state.reset_state()
 
     def test_board_and_sandbox_script_are_public(self):
-        page = self.client.get("/")
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 302)
+        self.assertEqual(home.headers.get("Location"), "/shift-cover")
+        page = self.client.get("/console")
         self.assertEqual(page.status_code, 200)
         html = page.get_data(as_text=True)
         self.assertIn("Interactive Sandbox Mode · Zero-Passcode Replay", html)

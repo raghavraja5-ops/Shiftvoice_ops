@@ -54,9 +54,12 @@ class LightCoverTests(unittest.TestCase):
         self.assertTrue(asset)
         loaded = self.client.get(asset)
         self.assertEqual(loaded.status_code, 200)
-        home = self.client.get("/").get_data(as_text=True)
-        self.assertIn("Open Light-Mode Shift Cover Console", home)
-        self.assertIn("Dictate Shift Handover", home)
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 302)
+        self.assertEqual(home.headers.get("Location"), "/shift-cover")
+        console = self.client.get("/console").get_data(as_text=True)
+        self.assertIn("Open Light-Mode Shift Cover Console", console)
+        self.assertIn("Dictate Shift Handover", console)
 
     def test_stealth_grep_source_and_built_assets(self):
         roots = [

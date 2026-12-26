@@ -122,7 +122,10 @@ console.log(JSON.stringify({
         self.assertEqual(result["status"], "Ready for Payroll")
         self.assertTrue(result["tamil"])
         self.assertTrue(result["blocked"])
-        page = self.client.get("/").get_data(as_text=True)
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 302)
+        self.assertEqual(home.headers.get("Location"), "/shift-cover")
+        page = self.client.get("/console").get_data(as_text=True)
         self.assertIn("Simulate: Ramesh can't come tomorrow", page)
         self.assertIn("Export Payroll CSV", page)
 
