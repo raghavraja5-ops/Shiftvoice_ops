@@ -10,7 +10,7 @@ One voice note updates the kitchen, one diner call rescues the table, and the ow
 
 Brand: **Spice Courtyard, Indiranagar and Koramangala** (100% fictional). Dummy POS and kitchen data only. Front-of-House and Kitchen Ops demo.
 
-## 7 Live Sarvam AI Products
+## 8 Live Sarvam AI Products
 
 | Product | Model | What it does in ShiftVoice OS |
 | --- | --- | --- |
@@ -21,22 +21,9 @@ Brand: **Spice Courtyard, Indiranagar and Koramangala** (100% fictional). Dummy 
 | **Document AI** | `sarvam-vision-v1` | Kitchen delivery-slip OCR and automated stock-in (`4938 ms` verified live) |
 | **Sarvam Prism** | `sarvam-prism` via Decisions API `POST /v2/systemone` | Calibrated Loop 1 triage for mid-note undo, Telegram escalation, urgency, and guest impact |
 | **Sarvam Voice Agents** | `POST /api/voice-agent/shift-cover` calling `saaras:v4` `POST /speech-to-text`, `sarvam-105b-conversations` `POST /v2/chat/completions`, `bulbul:v4-flash` `POST /text-to-speech`, and `mayura:v1` `POST /translate` | Shift Cover Auto-Caller: calls rested staff in their language, keeps extra pay inside owner limits, and updates the schedule |
+| **Dictate** | `saaras:v4` via `POST /api/dictate/handover` | Dictate Shift Handover: turns a floor-manager voice note into a structured handover log |
 
 ## 10 Indian Languages + English
-
-| Code | Language | Script |
-| --- | --- | --- |
-| `hi-IN` | Hindi | Devanagari |
-| `ta-IN` | Tamil | Tamil |
-| `kn-IN` | Kannada | Kannada |
-| `te-IN` | Telugu | Telugu |
-| `ml-IN` | Malayalam | Malayalam |
-| `mr-IN` | Marathi | Devanagari |
-| `gu-IN` | Gujarati | Gujarati |
-| `bn-IN` | Bengali | Bengali |
-| `pa-IN` | Punjabi | Gurmukhi |
-| `od-IN` | Odia | Odia |
-| `en-IN` | English | Latin |
 
 The language selector on the board and `GET /api/languages` expose these working languages:
 
@@ -53,6 +40,20 @@ The language selector on the board and `GET /api/languages` expose these working
 
 English (`en-IN`) is also supported.
 
+| Code | Language | Script |
+| --- | --- | --- |
+| `hi-IN` | Hindi | Devanagari |
+| `ta-IN` | Tamil | Tamil |
+| `kn-IN` | Kannada | Kannada |
+| `te-IN` | Telugu | Telugu |
+| `ml-IN` | Malayalam | Malayalam |
+| `mr-IN` | Marathi | Devanagari |
+| `gu-IN` | Gujarati | Gujarati |
+| `bn-IN` | Bengali | Bengali |
+| `pa-IN` | Punjabi | Gurmukhi |
+| `od-IN` | Odia | Odia |
+| `en-IN` | English | Latin |
+
 Language catalog: [`GET /api/languages`](https://shiftvoice-os.apps.grok.bot/api/languages)
 
 ## Verified live metrics
@@ -61,7 +62,7 @@ Language catalog: [`GET /api/languages`](https://shiftvoice-os.apps.grok.bot/api
 | --- | --- |
 | Streaming TTFA | `1229 ms` |
 | Guardrail violations | `0` |
-| Pytest | `59/59` passing |
+| Pytest | `63/63` passing |
 | Live Telegram webhook | `@shiftvoice_ops_bot` |
 
 ## The 90-second domino
@@ -149,6 +150,9 @@ Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an a
 | POST | `/api/prism-triage` | Sarvam Prism decision triage for a floor note. Requires Judge Mode passcode. |
 | POST | `/api/voice-agent/shift-cover` | Shift Cover Auto-Caller. Requires Judge Mode passcode. |
 | GET | `/api/voice-agent/payroll.csv` | Export Payroll CSV. Requires Judge Mode passcode. |
+| GET | `/shift-cover` | Light-mode Shift Cover console |
+| POST | `/api/dictate/handover` | Dictate Shift Handover. Live mode requires Judge Mode passcode. Sandbox replay stays open. |
+| GET | `/api/live` | Live Shift Cover voice socket. Requires Judge Mode passcode. |
 | POST | `/api/reset` | Admin reload of seed data. Requires Judge Mode passcode. |
 | POST | `/api/telegram/webhook` | Allowlisted Telegram updates only |
 
@@ -161,5 +165,6 @@ Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an a
 - `shiftvoice/loops.py`: Loop 1 and Loop 3
 - `shiftvoice/sarvam.py`: Sarvam client, including Prism Decisions API
 - `shiftvoice/shift_cover.py`: Shift Cover Auto-Caller and owner-limit guardrails
+- `shiftvoice/dictate.py`: Dictate Shift Handover
+- `bot/` and `web/`: light-mode Shift Cover console served at `/shift-cover`
 - `shiftvoice/static/index.html`: voice-first causality board
-- `shiftvoice/static/sandbox.js`: zero-passcode Interactive Sandbox Mode replay
