@@ -227,6 +227,36 @@
     ];
   }
 
+  function shiftCoverScript() {
+    return {
+      covered_before: 14,
+      covered_after: 15,
+      total: 15,
+      absent: "Ramesh",
+      role: "Tandoor Cook",
+      window: "2 PM to 10 PM",
+      limits: { maxExtraPayInr: 1500, minRestHours: 10 },
+      skipped: [{ name: "Kumar", reason: "rest 8h is under the 10h owner limit" }],
+      turns: [
+        { speaker: "Manager", text: "Ramesh, the tandoor cook, can't come tomorrow." },
+        { speaker: "ShiftVoice", text: "Calling Kumar. Skipped: only 8 hours rest, under the 10 hour owner limit." },
+        { speaker: "ShiftVoice", text: "Calling Arun in Hindi. Arun asks ₹1,800 extra." },
+        { speaker: "ShiftVoice", text: "₹1,800 is above the ₹1,500 owner limit. Moving to the next rested cook." },
+        { speaker: "ShiftVoice", text: "Calling Murugan in Tamil. Cover the 2 PM to 10 PM shift for ₹1,200 extra?" },
+        { speaker: "Murugan", text: "சரி, நான் நாளைக்கு ₹1,200 extra-க்கு வரேன்.", language: "ta-IN" },
+        { speaker: "ShiftVoice", text: "Murugan agreed. Shifts covered 14 to 15. ₹1,200 added to Shift Pay Approval." },
+      ],
+      approval: {
+        name: "Murugan",
+        role: "Tandoor Cook",
+        shift: "2 PM to 10 PM",
+        extra_pay_inr: 1200,
+        status: "Ready for Payroll",
+        language: "ta-IN",
+      },
+    };
+  }
+
   const api = {
     LOOP1_DEMO: LOOP1_DEMO,
     MID_NOTE: MID_NOTE,
@@ -239,6 +269,7 @@
     applyTranslate: applyTranslate,
     applyCorrection: applyCorrection,
     guidedBeats: guidedBeats,
+    shiftCoverScript: shiftCoverScript,
   };
   root.ShiftVoiceSandbox = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

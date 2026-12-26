@@ -32,6 +32,7 @@ import loops  # noqa: E402
 import persist  # noqa: E402
 import policy  # noqa: E402
 import sarvam  # noqa: E402
+import shift_cover  # noqa: E402
 import state  # noqa: E402
 import stockin  # noqa: E402
 import telegram_bot  # noqa: E402
@@ -238,6 +239,9 @@ def api_catalog():
             {"method": "POST", "path": "/api/stockin/scan", "about": "Scan a kitchen delivery slip with Document AI and update stock"},
             {"method": "POST", "path": "/api/scan-slip", "about": "Scan a kitchen delivery slip with Document AI and update stock"},
             {"method": "POST", "path": "/api/prism-triage", "about": "Sarvam Prism decision triage for a floor note. Requires Judge Mode passcode."},
+            {"method": "POST", "path": "/api/voice-agent/shift-cover", "about": "Shift Cover Auto-Caller. Requires Judge Mode passcode."},
+            {"method": "GET", "path": "/api/voice-agent/shift-cover", "about": "Current Shift Cover board. Requires Judge Mode passcode."},
+            {"method": "GET", "path": "/api/voice-agent/payroll.csv", "about": "Export Payroll CSV. Requires Judge Mode passcode."},
             {"method": "GET", "path": "/fixtures/<name>", "about": "Day 1 demo audio fixtures and the sample delivery slip"},
         ],
         "examples": {
@@ -315,7 +319,8 @@ def api_health():
         "models": {"stt": sarvam.STT_MODEL, "llm_extract": sarvam.LLM_EXTRACT_MODEL,
                    "llm_brief": sarvam.LLM_BRIEF_MODEL, "tts": sarvam.TTS_MODEL,
                    "translate": sarvam.TRANSLATE_MODEL, "document_ai": sarvam.DOC_AI_MODEL,
-                   "prism": sarvam.PRISM_MODEL},
+                   "prism": sarvam.PRISM_MODEL,
+                   "voice_agents": "saaras:v4 + sarvam-105b-conversations + bulbul:v4-flash + mayura:v1"},
         "prism_ready": demo.live_mode(),
         "languages": languages.catalog(),
         "state_db": "sqlite",
@@ -934,6 +939,79 @@ def api_prism_triage():
     except Exception:
         traceback.print_exc()
         return _json({"error": "internal error"}, 500)
+
+
+@app.get("/api/voice-agent/shift-cover")
+def api_shift_cover_state():
+    denied = _require_ops()
+    if denied:
+        return denied
+    return _json(shift_cover.load())
+
+
+@app.post("/api/voice-agent/shift-cover")
+def api_shift_cover_run():
+    denied = _judge_gate("loop")
+    if denied:
+        return denied
+    try:
+        fields, files = _payload()
+        audio = None
+        filename = "call.webm"
+        content_type = "audio/webm"
+        if "audio" in files and files["audio"]["data"]:
+            uploaded = files["audio"]
+            if len(uploaded["data"]) > MAX_UPLOAD:
+                raise ValueError("upload too large")
+            ext, content_type = guess_audio(uploaded["filename"], uploaded["content_type"])
+            filename = "call" + ext
+            audio = uploaded["data"]
+        gate = _paid_gate(bool(audio) or demo.live_mode())
+        if gate:
+            return gate
+        transcript = _clip(fields.get("transcript") or fields.get("text") or "Ramesh can't come tomorrow.")
+        result = shift_cover.run_cover(
+            transcript=transcript, audio=audio, filename=filename, content_type=content_type,
+        )
+        _save_state()
+        return _json(result)
+    except demo.DemoModeError as e:
+        return _json({"error": str(e)}, 400)
+    except ValueError as e:
+        return _json({"error": str(e)}, 400)
+    except sarvam.SarvamError as e:
+        return _json({"error": str(e), "live": False}, 502)
+    except Exception:
+        traceback.print_exc()
+        return _json({"error": "internal error"}, 500)
+
+
+@app.post("/api/voice-agent/shift-cover/approve")
+def api_shift_cover_approve():
+    denied = _judge_gate("loop")
+    if denied:
+        return denied
+    try:
+        fields, _files = _payload()
+        name = _clip(fields.get("name") or "Murugan")
+        result = shift_cover.approve(name)
+        _save_state()
+        return _json(result)
+    except ValueError as e:
+        return _json({"error": str(e)}, 400)
+
+
+@app.get("/api/voice-agent/payroll.csv")
+def api_shift_cover_payroll():
+    denied = _require_ops()
+    if denied:
+        return denied
+    body = shift_cover.payroll_csv()
+    return Response(
+        body,
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=shift-pay-approval.csv"},
+    )
 
 
 @app.errorhandler(413)

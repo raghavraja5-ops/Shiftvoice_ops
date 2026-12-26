@@ -10,7 +10,7 @@ One voice note updates the kitchen, one diner call rescues the table, and the ow
 
 Brand: **Spice Courtyard, Indiranagar and Koramangala** (100% fictional). Dummy POS and kitchen data only. Front-of-House and Kitchen Ops demo.
 
-## 6 Live Sarvam AI Products
+## 7 Live Sarvam AI Products
 
 | Product | Model | What it does in ShiftVoice OS |
 | --- | --- | --- |
@@ -20,6 +20,7 @@ Brand: **Spice Courtyard, Indiranagar and Koramangala** (100% fictional). Dummy 
 | **Mayura / Sarvam Translate** | `mayura:v1` | Live supplier restock and delivery-dispute translation (`2638 ms` verified live) |
 | **Document AI** | `sarvam-vision-v1` | Kitchen delivery-slip OCR and automated stock-in (`4938 ms` verified live) |
 | **Sarvam Prism** | `sarvam-prism` via Decisions API `POST /v2/systemone` | Calibrated Loop 1 triage for mid-note undo, Telegram escalation, urgency, and guest impact |
+| **Sarvam Voice Agents** | `POST /api/voice-agent/shift-cover` calling `saaras:v4` `POST /speech-to-text`, `sarvam-105b-conversations` `POST /v2/chat/completions`, `bulbul:v4-flash` `POST /text-to-speech`, and `mayura:v1` `POST /translate` | Shift Cover Auto-Caller: calls rested staff in their language, keeps extra pay inside owner limits, and updates the schedule |
 
 ## 10 Indian Languages + English
 
@@ -37,6 +38,21 @@ Brand: **Spice Courtyard, Indiranagar and Koramangala** (100% fictional). Dummy 
 | `od-IN` | Odia | Odia |
 | `en-IN` | English | Latin |
 
+The language selector on the board and `GET /api/languages` expose these working languages:
+
+1. Hindi (`hi`)
+2. Tamil (`ta`)
+3. Kannada (`kn`)
+4. Telugu (`te`)
+5. Malayalam (`ml`)
+6. Marathi (`mr`)
+7. Gujarati (`gu`)
+8. Bengali (`bn`)
+9. Punjabi (`pa`)
+10. Odia (`od`)
+
+English (`en-IN`) is also supported.
+
 Language catalog: [`GET /api/languages`](https://shiftvoice-os.apps.grok.bot/api/languages)
 
 ## Verified live metrics
@@ -45,7 +61,7 @@ Language catalog: [`GET /api/languages`](https://shiftvoice-os.apps.grok.bot/api
 | --- | --- |
 | Streaming TTFA | `1229 ms` |
 | Guardrail violations | `0` |
-| Pytest | `54/54` passing |
+| Pytest | `59/59` passing |
 | Live Telegram webhook | `@shiftvoice_ops_bot` |
 
 ## The 90-second domino
@@ -56,7 +72,7 @@ Language catalog: [`GET /api/languages`](https://shiftvoice-os.apps.grok.bot/api
 
 ## Two ways to try the board
 
-**Interactive Sandbox Mode (Zero-Passcode).** Anyone can open the public board and run the 60-second guided demo, Loop 1 kitchen notes, Prism triage replay, Loop 2 table rescue, Document AI scan replay, and 10-language translation replay in the browser. These sandbox actions update local board state only. They are labeled Sandbox Replay and do not call paid Sarvam APIs or write the shared server snapshot. **Reset Sandbox** restores the local board.
+**Interactive Sandbox Mode (Zero-Passcode).** Anyone can open the public board and run the 60-second guided demo, Loop 1 kitchen notes, Prism triage replay, Loop 2 table rescue, Document AI scan replay, 10-language translation replay, and **Simulate: Ramesh can't come tomorrow** in the browser. These sandbox actions update local board state only. They are labeled Sandbox Replay and do not call paid Sarvam APIs or write the shared server snapshot. **Reset Sandbox** restores the local board.
 
 **Live Sarvam Mode (passcode-gated).** Enter `SHIFTVOICE_PASSCODE` once with **Unlock Live Sarvam Mode**. Live kitchen notes, diner calls, scans, translations, Prism triage, the guided demo, Telegram alerts, and admin reset then call the real backend.
 
@@ -131,6 +147,8 @@ Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an a
 | POST | `/api/stockin/scan` | Scan a kitchen delivery slip and update stock |
 | POST | `/api/scan-slip` | Same delivery-slip scan, shorter path |
 | POST | `/api/prism-triage` | Sarvam Prism decision triage for a floor note. Requires Judge Mode passcode. |
+| POST | `/api/voice-agent/shift-cover` | Shift Cover Auto-Caller. Requires Judge Mode passcode. |
+| GET | `/api/voice-agent/payroll.csv` | Export Payroll CSV. Requires Judge Mode passcode. |
 | POST | `/api/reset` | Admin reload of seed data. Requires Judge Mode passcode. |
 | POST | `/api/telegram/webhook` | Allowlisted Telegram updates only |
 
@@ -142,5 +160,6 @@ Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an a
 - `shiftvoice/normalize.py`: post-STT domain normalization
 - `shiftvoice/loops.py`: Loop 1 and Loop 3
 - `shiftvoice/sarvam.py`: Sarvam client, including Prism Decisions API
+- `shiftvoice/shift_cover.py`: Shift Cover Auto-Caller and owner-limit guardrails
 - `shiftvoice/static/index.html`: voice-first causality board
 - `shiftvoice/static/sandbox.js`: zero-passcode Interactive Sandbox Mode replay

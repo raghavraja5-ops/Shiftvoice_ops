@@ -57,6 +57,10 @@
   .judge-unlock b { margin-right:4px; }
   .judge-unlock input { width:180px; }
   .judge-unlock.unlocked { border-color:#2f6b4a; }
+  .shift-cover { margin:12px 22px 0; display:grid; grid-template-columns:minmax(0, 1.2fr) minmax(260px, 0.8fr); gap:14px; }
+  .phone { background:#0d1b2a; border:1px solid #24415f; border-radius:18px; padding:14px; min-height:220px; }
+  .phone h2 { margin-top:0; }
+  @media (max-width: 1100px) { .shift-cover { grid-template-columns:minmax(0, 1fr); } }
   audio { width:100%; margin-top:8px; }
   .tabs button.active { outline:2px solid var(--accent); }
   @media (max-width: 1100px) {
@@ -96,6 +100,25 @@
   <div class="lie"><b>Lie 1 · Kitchen</b><div>I’ll update the stock sheet after dinner rush. Loop 1 does it from one voice note, including a mid-note correction.</div></div>
   <div class="lie"><b>Lie 2 · Floor</b><div>I’ll call that 10-person booking back. Loop 2 answers live, blocks off-policy asks, and books the overflow table.</div></div>
   <div class="lie"><b>Lie 3 · Close</b><div>I’ll check the vendor receipt tomorrow. Loop 3 speaks the brief, and the FreshCrate check sits in the vendor tab.</div></div>
+</section>
+
+<section class="shift-cover" id="shift-cover">
+  <div class="card">
+    <h2>Shift Cover <small>Sarvam Voice Agents</small></h2>
+    <div class="muted">Someone can't come tomorrow. ShiftVoice calls rested staff, agrees extra pay inside owner limits, and updates the schedule.</div>
+    <div class="kpi"><div class="l">Shifts covered</div><div class="v" id="sc-count">14 of 15 shifts covered</div></div>
+    <div class="muted">Owner limits: max extra pay ₹1,500 · minimum rest 10 hours</div>
+    <button id="sc-simulate">Simulate: Ramesh can't come tomorrow</button>
+    <button class="secondary" id="sc-live">Run Live Shift Cover</button>
+    <button class="secondary" id="sc-export">Export Payroll CSV</button>
+    <div class="out" id="sc-manager">Waiting for a shift cover request.</div>
+    <div id="sc-approval" class="muted">Shift Pay Approval is empty.</div>
+  </div>
+  <div class="phone">
+    <h2>Murugan · Tamil call</h2>
+    <div class="out" id="sc-phone">The cover call appears here, turn by turn.</div>
+    <audio id="sc-audio" controls></audio>
+  </div>
 </section>
 
 <main>
@@ -749,6 +772,83 @@ $("restock-translate").onclick = async () => {
     $("restock").innerHTML = (r.drafts || []).map(d => '<div class="muted">' + esc(d.language) + " · " + esc(d.translate_ms) + " ms</div>" + esc(d.draft_text)).join("");
     if (r.state) render(r.state);
   } catch (e) { $("restock").textContent = "Error: " + e.message; }
+};
+function renderShiftCover(board, sandbox) {
+  const covered = board.covered == null ? 14 : board.covered;
+  const total = board.total || 15;
+  $("sc-count").textContent = covered + " of " + total + " shifts covered";
+  const calls = board.calls || [];
+  const lines = [];
+  (board.skipped || []).forEach(item => lines.push("Skipped " + item.name + ": " + item.reason));
+  calls.forEach(call => (call.lines || []).forEach(line => lines.push(line)));
+  if (board.turns) board.turns.forEach(turn => lines.push(turn.speaker + ": " + turn.text));
+  $("sc-manager").textContent = (sandbox ? "Sandbox Replay · " : "") + (lines.join("\n") || "Waiting for a shift cover request.");
+  const phone = (board.turns || []).filter(turn => turn.speaker === "Murugan" || (turn.language === "ta-IN"));
+  const murugan = calls.find(call => call.name === "Murugan");
+  $("sc-phone").textContent = murugan
+    ? (murugan.lines || []).join("\n")
+    : (phone.length ? phone.map(turn => turn.speaker + ": " + turn.text).join("\n") : "The cover call appears here, turn by turn.");
+  const approvals = board.approvals || (board.approval ? [board.approval] : []);
+  $("sc-approval").innerHTML = approvals.length
+    ? approvals.map(row => '<div>' + esc(row.name) + " · " + esc(row.shift) + " · " + inr(row.extra_pay_inr) + " · " + esc(row.status) + "</div>").join("")
+    : '<span class="muted">Shift Pay Approval is empty.</span>';
+  const speech = murugan && murugan.speech;
+  if (speech && speech.audio_base64) {
+    $("sc-audio").src = "data:" + (speech.audio_mime || "audio/wav") + ";base64," + speech.audio_base64;
+  }
+}
+async function playSandboxShiftCover() {
+  const script = ShiftVoiceSandbox.shiftCoverScript();
+  $("sc-count").textContent = "14 of 15 shifts covered";
+  $("sc-approval").innerHTML = '<span class="muted">Shift Pay Approval is empty.</span>';
+  const shown = [];
+  for (const turn of script.turns) {
+    shown.push(turn);
+    renderShiftCover({ covered: 14, total: 15, turns: shown, approvals: [] }, true);
+    if (turn.speaker === "Murugan") $("sc-phone").textContent = turn.speaker + ": " + turn.text;
+    await new Promise(resolve => setTimeout(resolve, 650));
+  }
+  renderShiftCover({
+    covered: 15, total: 15, turns: script.turns, approvals: [script.approval], skipped: script.skipped,
+  }, true);
+}
+$("sc-simulate").onclick = () => playSandboxShiftCover().catch(e => { $("sc-manager").textContent = "Error: " + e.message; });
+$("sc-live").onclick = async () => {
+  if (sandboxOn()) {
+    $("sc-manager").textContent = "Unlock Live Sarvam Mode to run the live Shift Cover caller. Sandbox replay stays available.";
+    $("passcode").focus();
+    return;
+  }
+  $("sc-manager").textContent = "Calling rested staff…";
+  try {
+    const board = await api("/api/voice-agent/shift-cover", postJSON({ transcript: "Ramesh can't come tomorrow." }));
+    renderShiftCover(board, false);
+  } catch (e) { $("sc-manager").textContent = "Error: " + e.message; }
+};
+$("sc-export").onclick = async () => {
+  if (sandboxOn()) {
+    const script = ShiftVoiceSandbox.shiftCoverScript();
+    const row = script.approval;
+    const csv = "staff,role,shift,extra_pay_inr,status,language\n" +
+      [row.name, row.role, row.shift, row.extra_pay_inr, row.status, row.language].join(",") + "\n";
+    const blob = new Blob([csv], { type: "text/csv" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "shift-pay-approval.csv";
+    link.click();
+    $("sc-manager").textContent = $("sc-manager").textContent + "\nSandbox Replay · Export Payroll CSV downloaded.";
+    return;
+  }
+  try {
+    const response = await fetch("/api/voice-agent/payroll.csv", { credentials: "same-origin" });
+    if (response.status === 401) throw new Error("Unlock Live Sarvam Mode with the passcode first");
+    if (!response.ok) throw new Error("Could not export payroll CSV");
+    const blob = await response.blob();
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "shift-pay-approval.csv";
+    link.click();
+  } catch (e) { $("sc-manager").textContent = "Error: " + e.message; }
 };
 fillLangs();
 setModeUi();
