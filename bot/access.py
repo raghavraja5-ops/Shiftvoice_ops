@@ -18,6 +18,7 @@ PERMS = {
     "kitchen.view": ("See the kitchen and deliveries", LEAD),
     "delivery.count": ("Say what a supplier brought", ALL),
     "delivery.settle": ("Settle a delivery and scan slips", LEAD),
+    "handover.write": ("Leave and read handover notes", LEAD),
     "team.manage": ("Add and remove people", LEAD),
     "rules.change": ("Change the limits", OWNER),
 }

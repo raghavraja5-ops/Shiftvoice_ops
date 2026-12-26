@@ -1,3 +1,5 @@
+import { api } from '@/lib/api'
+import { BASE } from '@/lib/base'
 import type { Line } from '@/lib/types'
 
 export type Phase = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'ended'
@@ -25,15 +27,16 @@ export class LiveCall {
     void this.ctx.resume()
     this.outMeter.fftSize = 256
     this.out.connect(this.outMeter).connect(this.ctx.destination)
-    this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/live`)
+    this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${BASE}api/live`)
     this.ws.binaryType = 'arraybuffer'
     this.ws.onopen = () => this.ws.send(JSON.stringify({ token, call, topic }))
     this.ws.onmessage = e => typeof e.data === 'string' ? this.told(JSON.parse(e.data)) : this.play(e.data)
-    this.ws.onclose = () => { if (!this.leaving) this.finish() }
-    this.ws.onerror = () => { if (this.snap.phase === 'connecting') this.put({ error: 'Can’t connect the call. Check the internet and try again.' }) }
+    this.ws.onclose = () => { if (this.leaving) return; if (this.snap.phase === 'connecting') void this.why().then(() => this.finish()); else this.finish() }
     void this.listen()
   }
 
+  /** A call that never started says what went wrong. */
+  private why = async () => { const r = await api<{ open: boolean }>('voice').catch(() => null); this.put({ error: r?.open === false ? 'Live voice is locked. Enter the passcode on the main board first.' : 'Can’t connect the call. Check the internet and try again.' }) }
   get = () => this.snap
   subscribe = (f: () => void) => { this.subs.add(f); return () => { this.subs.delete(f) } }
   private put(x: Partial<CallView>) { this.snap = { ...this.snap, ...x }; this.subs.forEach(f => f()) }
@@ -43,7 +46,7 @@ export class LiveCall {
       const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
       if (this.snap.phase === 'ended') return st.getTracks().forEach(t => t.stop())
       this.stream = st
-      await this.ctx.audioWorklet.addModule('/mic.js')
+      await this.ctx.audioWorklet.addModule(BASE + 'mic.js')
       const src = this.ctx.createMediaStreamSource(st), node = new AudioWorkletNode(this.ctx, 'mic', { numberOfOutputs: 0 }), m = this.inMeter = this.ctx.createAnalyser()
       m.fftSize = 256
       node.port.onmessage = e => { if (this.ws.readyState === 1 && !this.snap.muted && this.snap.phase !== 'connecting') this.ws.send(e.data) }

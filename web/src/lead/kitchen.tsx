@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'wouter'
 import { useTalk } from '@/call/screen'
 import { message } from '@/lib/api'
+import { BASE } from '@/lib/base'
 import { clock, plural, rupees } from '@/lib/format'
 import { useAction } from '@/lib/live'
 import { useLead } from '@/lib/session'
@@ -23,7 +24,8 @@ export function KitchenRows() {
   const { d } = useLead(), [, go] = useLocation(), out = d.kitchen.flatMap(k => k.out), low = d.kitchen.reduce((n, k) => n + k.low.length, 0), claim = d.kitchen.reduce((n, k) => n + k.claim, 0)
   const more = <CaretRightIcon weight="bold" className="size-4 text-ink-2" aria-hidden />
   return <Panel><Row onClick={() => go('/kitchen')} title={out.length ? `${plural(out.length, 'dish', 'dishes')} finished` : 'Nothing finished'} sub={out.length ? out.join(', ') : low ? `${low} running low` : 'Everything is stocked'}>{more}</Row>
-    <Row onClick={() => go('/deliveries')} title={claim ? `${rupees(claim)} to claim` : 'Deliveries are fine'} sub={claim ? d.kitchen.find(k => k.claim)!.supplier : 'Nothing missing or damaged'}>{more}</Row></Panel>
+    <Row onClick={() => go('/deliveries')} title={claim ? `${rupees(claim)} to claim` : 'Deliveries are fine'} sub={claim ? d.kitchen.find(k => k.claim)!.supplier : 'Nothing missing or damaged'}>{more}</Row>
+    <Row onClick={() => go('/handover')} title="Handover notes" sub="For the next shift">{more}</Row></Panel>
 }
 
 export function KitchenPage() {
@@ -113,6 +115,6 @@ function ScanSheet({ open, boards, onClose }: { open: boolean; boards: Board[]; 
       : <div className="grid gap-6">{boards.length > 1 && <Field label="Outlet"><Select value={at} onChange={e => setOutlet(e.target.value)}>{boards.map(b => <option key={b.outlet} value={b.outlet}>{b.name}</option>)}</Select></Field>}
         <input ref={pick} type="file" accept="image/jpeg,image/png,application/pdf" className="sr-only" tabIndex={-1} aria-label="Photo of the slip" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void send(f) }} />
         <Button look="primary" size="call" busy={a.busy === 'own'} disabled={!!a.busy} onClick={() => pick.current?.click()} icon={<CameraIcon className="size-6" />}>Take or choose a photo</Button><Problem>{a.error}</Problem>
-        <div className="grid gap-3"><p className="text-sm text-ink-2">No slip with you? Try this one.</p><img src={`/api/kitchen/sample?outlet=${at}`} alt="Sample delivery slip" className="max-h-72 w-full rounded-2xl border border-line object-contain object-top" /><Button busy={a.busy === 'sample'} disabled={!!a.busy} onClick={() => void send()}>Use the sample slip</Button></div></div>}
+        <div className="grid gap-3"><p className="text-sm text-ink-2">No slip with you? Try this one.</p><img src={`${BASE}api/kitchen/sample?outlet=${at}`} alt="Sample delivery slip" className="max-h-72 w-full rounded-2xl border border-line object-contain object-top" /><Button busy={a.busy === 'sample'} disabled={!!a.busy} onClick={() => void send()}>Use the sample slip</Button></div></div>}
   </Sheet>
 }

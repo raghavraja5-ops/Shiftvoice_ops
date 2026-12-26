@@ -20,6 +20,7 @@ The server is in `bot/`, the app is in `web/`. Neither changes nor depends on th
 | Change the roster, call for cover, approve pay | No | Own outlet | All outlets |
 | Say what's finished, or what a supplier brought | Own outlet | Own outlet | All outlets |
 | See the kitchen, supplier claims and messages | No | Own outlet | All outlets |
+| Leave and read handover notes | No | Own outlet | All outlets |
 | Add people | No | Staff at own outlet | Anyone |
 | Change limits and station hours | No | Asks the owner | Yes |
 | Change one person's shift time | No | Own outlet | All outlets |
@@ -85,6 +86,7 @@ The counting, restock, delivery and slip rules are the ones in `shiftvoice/`, us
 - When something runs low, the order message is written and put into the supplier's language. A person always sends it.
 - "One damaged, not two" recalculates the claim and its Tamil and Hindi messages.
 - A slip photo is read by Sarvam Document AI and added to the stock. The same photo counts once.
+- **Handover** turns a spoken note, up to 28 seconds in any language, into a few lines for the next shift (`shiftvoice/dictate.py`). "Try a sample note" costs nothing.
 - Staff can report, but they never hear or see supplier money.
 - The boards start from sample stock and sample bills. A real restaurant needs its own dishes, suppliers and billing connected.
 
@@ -112,6 +114,16 @@ The counting, restock, delivery and slip rules are the ones in `shiftvoice/`, us
 - The intro (`web/src/demo/intro.tsx`) shows once on the first visit, and at `/intro` after that. Its voices are recordings of `bulbul:v4-flash`.
 - `/demo` shows the owner's or manager's iPad and a staff iPhone side by side. Both are the real app. The line above them reads the live state and says what to do next. On a phone it shows one at a time.
 
+## Where it runs
+The built app asks for everything under `/shift-cover`, so one build works in both places:
+| Command | What it serves |
+|---|---|
+| `python -m bot.server` | This app by itself. `/` leads to it. Live voice needs `BOT_OPEN=1` or the passcode |
+| `python -m bot.site` | The main board at `/` and this app at `/shift-cover`, live calls included |
+| `python app.py` | The main board and this app's screens. Live calls can't connect, because `app.py` forwards ordinary requests only |
+
+`SHIFTVOICE_PASSCODE` locks everything that costs money: live calls, recorded notes, slip photos and adding people. Someone who unlocked the main board can use them here too. `BOT_OPEN=1` removes that lock, so only set it where the daily caps (`BOT_CAP_DAY`, `BOT_CAP_WS`, `BOT_CAP_IP`) are enough.
+
 ## Run it
 ```bash
 pip install -r bot/requirements.txt
@@ -120,13 +132,13 @@ pip install -r bot/requirements.txt
 cd web && npm install && npm run build
 ```
 ```bash
-SARVAM_API_KEY=your-key python -m bot.server
+SARVAM_API_KEY=your-key BOT_OPEN=1 python -m bot.server
 ```
 Tests need no key:
 ```bash
 python -m unittest tests.test_bots
 ```
-In production run one gunicorn worker with threads, because live calls are held in memory: `gunicorn -w 1 --threads 64 bot.wsgi:app`. Set `BOT_DB` to the database file and `BOT_URL` to the public address.
+In production run one gunicorn worker with threads, because live calls are held in memory: `gunicorn -w 1 --threads 64 bot.site:app`, or `bot.wsgi:app` for this app alone. Set `BOT_DB` to the database file and `BOT_URL` to the public address.
 
 ## Limits today
 - Calls ring through the web app and its notifications. Ringing a phone number needs a telephony provider.

@@ -24,6 +24,9 @@ class Base(unittest.TestCase):
         store.reset(os.path.join(self.dir.name, "t.db"))
         self.ws = engine.create_demo()
         self.web = server.app.test_client()
+        unlocked = mock.patch.dict(os.environ, {"BOT_OPEN": "1"})
+        unlocked.start()
+        self.addCleanup(unlocked.stop)
 
     def p(self, key):
         return store.db().one("select * from people where id=?", f"{self.ws}.{key}")
@@ -163,6 +166,38 @@ class Kitchen(Base):
         self.assertNotIn("claim", " ".join(a.kitchen_facts()))
         self.assertNotIn("to_claim", json.dumps(a.do_delivery_count(damaged=1)))
         self.assertIn("₹", " ".join(self.agent("karthik").kitchen_facts()))
+
+    def test_live_voice_stays_locked_without_the_passcode(self):
+        with mock.patch.dict(os.environ, {"BOT_OPEN": ""}), mock.patch.object(speech, "ready", return_value=True):
+            self.assertEqual(self.web.get("/shift-cover/api/voice").json, {"open": False})
+            self.assertEqual(self.web.get("/api/live").status_code, 401)
+            self.assertEqual(self.web.post("/api/kitchen/slip").status_code, 401)
+            self.assertEqual(self.web.post("/api/team", json={}).status_code, 401)
+            with mock.patch.object(threading, "Thread") as t:  # a count still works, but nothing paid runs
+                self.assertEqual(self.api("murugan", "kitchen", kind="count", item="CB", left=0).status_code, 200)
+                t.assert_not_called()
+
+    def test_one_build_works_under_its_own_folder(self):
+        r = self.web.get("/demo?as=x")
+        self.assertEqual((r.status_code, r.headers["Location"]), (302, "/shift-cover/demo?as=x"))
+        self.assertIn(b"data-alone", self.web.get("/shift-cover/").data)
+        for x in ("mic.js", "sw.js", "voice/ta.mp3", "icon-192.png", "manifest.webmanifest"):
+            self.assertEqual(self.web.get("/shift-cover/" + x).status_code, 200, x)
+
+    def test_a_handover_note_stays_with_its_outlet(self):
+        said = {"transcript": "Burner 2 is weak, call the mechanic", "language_code": "en-IN", "model": "saaras:v4"}
+        with mock.patch.object(kitchen.dictate.demo, "live_mode", return_value=True), mock.patch.object(kitchen.sarvam, "transcribe", return_value=said), \
+                mock.patch.object(kitchen.sarvam, "chat", return_value={"content": "- Burner 2 is weak\n- Call the mechanic"}):
+            kitchen.handover(self.p("karthik"), IND, b"x", "audio/webm")
+        self.assertEqual(kitchen.notes(self.p("vijay"), IND)[0]["lines"], ["Burner 2 is weak", "Call the mechanic"])
+        self.assertEqual(kitchen.notes(self.p("vijay"), KOR), [])
+        self.assertEqual(kitchen.handover(self.p("karthik"), IND)["lines"][1], "Paneer: 12 kg received")
+        self.assertEqual([n["sample"] for n in kitchen.notes(self.p("karthik"), IND)], [True, False])
+        with self.assertRaises(access.Denied):
+            kitchen.notes(self.p("murugan"), IND)
+        with mock.patch.dict(os.environ, {"BOT_OPEN": ""}), mock.patch.object(speech, "ready", return_value=True):
+            self.assertEqual(self.api("karthik", "handover", outlet=IND).status_code, 200)  # the sample is open to all
+            self.assertEqual(self.web.post("/api/handover", data={"audio": (io.BytesIO(b"x"), "a.webm", "audio/webm")}).status_code, 401)
 
     def test_boards_go_when_the_restaurant_does(self):
         kitchen.brief(self.ws, IND)
@@ -547,14 +582,14 @@ class Pages(Base):
     def test_text_goes_out_compressed_and_comes_back_whole(self):
         import gzip
         for x in server.PAGES:  # each page opens by its own address, not only from inside the app
-            self.assertEqual(self.web.get("/" + x).status_code, 200, x)
-        plain = self.web.get("/schedule")
-        small = self.web.get("/schedule", headers={"Accept-Encoding": "gzip"})
+            self.assertEqual(self.web.get("/shift-cover/" + x).status_code, 200, x)
+        plain = self.web.get("/shift-cover/schedule")
+        small = self.web.get("/shift-cover/schedule", headers={"Accept-Encoding": "gzip"})
         self.assertNotIn("Content-Encoding", plain.headers)
         self.assertEqual(small.headers["Content-Encoding"], "gzip")
         self.assertEqual(gzip.decompress(small.data), plain.data)
         self.assertEqual(int(small.headers["Content-Length"]), len(small.data))
-        again = self.web.get("/schedule", headers={"Accept-Encoding": "gzip", "If-None-Match": small.headers["ETag"]})
+        again = self.web.get("/shift-cover/schedule", headers={"Accept-Encoding": "gzip", "If-None-Match": small.headers["ETag"]})
         self.assertEqual(again.status_code, 304)
 
 

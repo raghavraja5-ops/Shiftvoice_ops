@@ -1,3 +1,4 @@
+import { BASE } from '@/lib/base'
 import { BatteryFullIcon, CellSignalFullIcon, WifiHighIcon } from '@phosphor-icons/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/format'
@@ -22,7 +23,7 @@ export function Device({ kind, frame, who, label }: { kind: keyof typeof KIND; f
   // The page inside keeps clear of the drawn edges. Set from here so a call isn't cut when the window changes size.
   const dress = () => { const r = view.current?.contentDocument?.documentElement; if (r) { if (frame) r.dataset.frame = kind; else delete r.dataset.frame } }
   useEffect(dress, [frame, kind])
-  const [src] = useState(`/?as=${who}${frame ? `&frame=${kind}` : ''}`)
+  const [src] = useState(`${BASE}?as=${who}${frame ? `&frame=${kind}` : ''}`)
   return (
     <div ref={box} className="relative grid size-full place-items-center overflow-hidden">
       <div style={frame ? { width: W, height: H, transform: `translate(-50%, -50%) scale(${scale})` } : undefined} className={cn(frame ? 'absolute top-1/2 left-1/2' : 'size-full', frame && !scale && 'invisible')}>

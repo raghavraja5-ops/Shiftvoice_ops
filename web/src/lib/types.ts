@@ -30,6 +30,7 @@ export interface LeadState extends Base {
 export interface Dish { id: string; name: string; unit: string; left: number; low_at: number; status: 'out' | 'low' | 'ok'; by: string | null; at: number | null; expected: number | null; gap: number; order: { to: string; supplier: string; lang: string; text: string } | null }
 export interface Delivery { supplier: string; what: string; ordered: number; received: number; damaged: number; missing: number; claim: number; open: boolean; messages: { lang: string; text: string }[] }
 export interface Board { outlet: string; name: string; items: Dish[]; delivery: Delivery }
+export interface Handover { id: string; by: string; at: number; said: string; sample: boolean; lines: string[] }
 export interface Slip { supplier: string; added: { name: string; unit: string; came: number; now: number }[]; skipped: string[] }
 export type State = CrewState | LeadState
 export interface DemoPerson { key: string; name: string; role: Role; role_name: string; title: string; outlet: string; lang: string; token: string }

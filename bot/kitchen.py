@@ -6,10 +6,12 @@ import collections
 import contextlib
 import datetime as dt
 import hashlib
+import json
 import os
 import sqlite3
 import sys
 import threading
+import time
 
 from . import access, engine, store
 from .config import LANGS, OUTLETS, OWN_OUTLET, PLACES
@@ -20,6 +22,7 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 if ROOT not in sys.path:
     sys.path.append(ROOT)  # its files import each other by plain name
 import correction  # noqa: E402
+import dictate  # noqa: E402
 import loops  # noqa: E402
 import sarvam  # noqa: E402
 import state  # noqa: E402
@@ -166,7 +169,7 @@ def brief(ws, outlet):
 
 # ---------- changing ----------
 
-def count(p, outlet, dish, left=None, undo=False):
+def count(p, outlet, dish, left=None, undo=False, paid=True):
     """How much of something is left. Nothing left means it's finished."""
     access.need(p, "kitchen.count", outlet)
     with board(p["ws"], outlet) as c:
@@ -187,7 +190,7 @@ def count(p, outlet, dish, left=None, undo=False):
     now = "finished" if left == 0 else f"{left:g} {m['unit']} left"
     engine.log(p["ws"], outlet, p, f"{m['name']}: {now}")
     bump(p["ws"])
-    if x["status"] != "ok":
+    if x["status"] != "ok" and paid:
         threading.Thread(target=translate, args=(p["ws"], outlet), daemon=True).start()
     return {**x, "now": now, "was": m["physical_count"]}
 
@@ -276,3 +279,42 @@ def slip(p, outlet, data=None, kind="image/png"):
     engine.log(p["ws"], outlet, p, "Delivery slip added: " + ", ".join(f"{x['name']} {add[x['item_id']]:g} {x['unit']}" for x in done))
     bump(p["ws"])
     return {"supplier": str(got.get("supplier_name") or "")[:60], "added": [{"name": x["name"], "unit": x["unit"], "came": add[x["item_id"]], "now": x["physical_count"]} for x in done], "skipped": skipped}
+
+
+# ---------- handover ----------
+
+AUDIO = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/wav": "wav", "audio/mpeg": "mp3"}
+
+
+def notes(p, outlet):
+    access.need(p, "handover.write", outlet)
+    with board(p["ws"], outlet):
+        got = state.rows("select value from meta where key='handover'")
+    return json.loads(got[0]["value"]) if got else []
+
+
+def handover(p, outlet, audio=None, kind="audio/webm"):
+    """A spoken note becomes a few short lines for the next shift. With no recording it's the sample note, which costs nothing."""
+    access.need(p, "handover.write", outlet)
+    was = getattr(_at, "conn", None)
+    _at.conn = c = sqlite3.connect(":memory:", check_same_thread=False)  # it's kept on the outlet's board below, once the network is done
+    c.row_factory = sqlite3.Row
+    c.executescript(state.SCHEMA)
+    try:
+        r = dictate.live_handover(audio=audio, filename="note." + AUDIO[kind], content_type=kind) if audio else dictate.sandbox_replay()
+    except ValueError:
+        raise Refuse("I didn't hear anything. Try again, a little closer to the phone.")
+    except Exception as e:
+        print("handover", type(e).__name__, flush=True)
+        raise Refuse("Couldn't write that down. Try again.")
+    finally:
+        _at.conn = was
+        c.close()
+    x = {"id": store.new_id(), "by": p["name"], "at": time.time(), "said": r["transcript"][:1500], "sample": not audio,
+         "lines": [n["detail"][:300] if n["item"] == "Handover" else f"{n['item']}: {n['detail'][0].lower()}{n['detail'][1:]}"[:300] for n in r["notes"][:6]]}
+    with board(p["ws"], outlet) as c:
+        c.execute("insert or replace into meta values('handover',?)", (json.dumps(([x] + notes(p, outlet))[:20], ensure_ascii=False),))
+        c.commit()
+    engine.log(p["ws"], outlet, p, "Left a handover note")
+    bump(p["ws"])
+    return x

@@ -1,3 +1,4 @@
+import { BASE } from './base'
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message) }
   get offline() { return this.status === 0 }
@@ -8,7 +9,7 @@ export async function api<T>(path: string, body?: object | FormData, opts: { tok
   const form = body instanceof FormData
   let r: Response
   try {
-    r = await fetch('/api/' + path, {
+    r = await fetch(BASE + 'api/' + path, {
       method: body ? 'POST' : 'GET',
       headers: { ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}), ...(body && !form ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? (form ? body : JSON.stringify(body)) : undefined,

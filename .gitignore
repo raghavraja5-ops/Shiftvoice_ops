@@ -1,4 +1,6 @@
 data/
+web/node_modules/
+web/dist/
 *.db
 *.db-journal
 __pycache__/
@@ -8,4 +10,3 @@ __pycache__/
 .env.*
 .pglite/
 .DS_Store
-node_modules/

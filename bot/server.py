@@ -15,7 +15,48 @@ from .live import Live
 from .store import bump, db, hashed, new_session, spend, who
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+import sys
+_ROOT = os.path.dirname(HERE)
+if os.path.join(_ROOT, "shiftvoice") not in sys.path:
+    sys.path.insert(0, os.path.join(_ROOT, "shiftvoice"))
+import auth  # noqa: E402
+
 app = Flask(__name__, static_folder=None)
+
+
+LOCKED = "Live voice is locked. Enter the passcode on the main board first."
+ALONE = True  # False when the app is a part of the bigger site
+
+
+def _ops_unlocked():
+    if os.environ.get("BOT_OPEN") == "1":  # our own demo address, where the daily caps limit what voice can cost
+        return True
+    if not auth.configured():
+        return False
+    header = request.headers.get(auth.HEADER) or ""
+    if header and auth.passcode_matches(header):
+        return True
+    token = request.cookies.get(auth.COOKIE) or ""
+    if not token or not auth.session_valid(token):
+        return False
+    site = (request.headers.get("Sec-Fetch-Site") or "").strip().lower()
+    if site in ("same-origin", "none"):
+        return True
+    if site:
+        return False
+    origin = (request.headers.get("Origin") or "").strip()
+    return bool(origin) and origin.lower() != "null"
+
+
+@app.before_request
+def _passcode_for_paid_voice():
+    if request.path.rstrip("/") == "/api/live" and not _ops_unlocked():
+        return jsonify(error=LOCKED), 401
+    if request.path in ("/api/team", "/api/kitchen/slip", "/api/handover") and request.method == "POST" and speech.ready() and not _ops_unlocked() and not (request.path == "/api/handover" and request.is_json):
+        return jsonify(error=LOCKED), 401
+    return None
+
 app.json.sort_keys = False
 app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
 CAPS = {"day": int(os.environ.get("BOT_CAP_DAY", 400)), "ws": int(os.environ.get("BOT_CAP_WS", 60)), "ip": int(os.environ.get("BOT_CAP_IP", 60)), "slips": int(os.environ.get("BOT_CAP_SLIPS", 80))}
@@ -268,6 +309,8 @@ def hung(ws):
 
 @app.route("/api/live", websocket=True)
 def live():
+    if not _ops_unlocked():
+        return jsonify(error="unauthorized"), 401
     if (request.headers.get("Origin") or "").split("://")[-1] not in ("", request.host) + tuple(x.split("://")[-1] for x in [os.environ.get("BOT_URL", "").rstrip("/")] if x):
         raise Bad("Not allowed.", 403)
     # The line above is the check. Behind a proxy the library can't tell our own https address, so it's given the one just approved.
@@ -315,7 +358,7 @@ def kitchen_do():
     p, d = me(), body()
     o, kind = p["outlet"] or str(d.get("outlet") or ""), d.get("kind")
     if kind == "count":
-        kitchen.count(p, o, d.get("item"), whole(d.get("left")), d.get("undo") is True)
+        kitchen.count(p, o, d.get("item"), whole(d.get("left")), d.get("undo") is True, paid=_ops_unlocked())
     elif kind == "delivery":
         kitchen.delivery(p, o, num(d.get("received")), num(d.get("damaged")))
     elif kind == "settle":
@@ -346,6 +389,32 @@ def kitchen_slip():
 @app.get("/api/kitchen/sample")
 def kitchen_sample():
     return send_from_directory(kitchen.SAMPLES, kitchen.sample(request.args.get("outlet")))
+
+
+@app.get("/api/handover")
+def handover_notes():
+    p = me()
+    o = outlet_of(p, request.args.get("outlet"))
+    return jsonify(boards=[{"outlet": x, "name": OUTLETS[x], "notes": kitchen.notes(p, x)} for x in (engine.place(p["ws"]).outlets if o == "all" else [o])])
+
+
+@app.post("/api/handover")
+def handover_note():
+    """A recording, or JSON asking for the sample note."""
+    p = me()
+    if request.is_json:
+        return jsonify(kitchen.handover(p, p["outlet"] or str(body().get("outlet") or "")))
+    request.max_content_length = SLIP
+    o, f = p["outlet"] or request.form.get("outlet") or "", request.files.get("audio")
+    access.need(p, "handover.write", o)
+    kind = (f.mimetype if f else "").split(";")[0].replace("video/", "audio/")
+    if kind not in kitchen.AUDIO:
+        raise Bad("Send a recording.")
+    if not speech.ready():
+        raise Bad("Voice isn't connected on this server.")
+    if not spend("notes", 1, CAPS["slips"]) or not spend("notes:" + p["ws"], 1, 15):
+        raise Bad("This demo has used its handover notes for today.", 429)
+    return jsonify(kitchen.handover(p, o, f.read(), kind))
 
 
 def whole(x):
@@ -388,7 +457,7 @@ def invite(p, x):
     if x["lang"] != "en-IN" and speech.ready() and speech.script(x["own"]) != x["lang"] and x["name"] not in SPELT:
         threading.Thread(target=spell_name, args=(x,), daemon=True).start()
     base = (os.environ.get("BOT_URL") or request.host_url).rstrip("/")
-    link = f"{base}/#join={code}"
+    link = f"{base}{MOUNT}/#join={code}"
     return jsonify(id=x["id"], link=link, name=x["name"], qr=segno.make(link, error="m").svg_data_uri(scale=6, border=2))
 
 
@@ -420,11 +489,17 @@ def push_phone():
 
 # ---------- pages ----------
 
+@app.get("/api/voice")
+def voice_open():
+    return jsonify(open=speech.ready() and _ops_unlocked())
+
+
 @app.get("/healthz")
 def health():
     return jsonify(ok=True, voice=speech.ready())
 
 
+MOUNT = "/shift-cover"
 TEXT, _small = (".js", ".css", ".html", ".svg", ".webmanifest"), {}
 
 
@@ -445,7 +520,7 @@ def squeeze(p, r):
     r.headers["Content-Encoding"] = "gzip"
 
 
-PAGES = ("demo", "intro", "schedule", "kitchen", "deliveries", "pay", "calls", "team", "limits")
+PAGES = ("demo", "intro", "schedule", "kitchen", "deliveries", "handover", "pay", "calls", "team", "limits")
 
 
 @app.get("/")
@@ -458,8 +533,26 @@ def page(p="index.html"):
     r = send_from_directory(os.path.join(HERE, "static"), p)
     # Built files carry a fingerprint in their name, so they can be kept for good.
     r.headers["Cache-Control"] = "public, max-age=31536000, immutable" if p.startswith("assets/") else "no-cache"
+    if p == "index.html" and ALONE and r.status_code == 200:
+        r.direct_passthrough = False
+        r.set_data(r.get_data().replace(b"<html ", b"<html data-alone ", 1))
     squeeze(p, r)
     return r
+
+
+def mounted(environ, start_response):
+    """The built app asks for everything under MOUNT. This serves it there, and sends older links on to it."""
+    path = environ.get("PATH_INFO") or "/"
+    if path == MOUNT or path.startswith(MOUNT + "/"):
+        return _inner({**environ, "PATH_INFO": path[len(MOUNT):] or "/"}, start_response)
+    if path == "/" or path.strip("/").split("/")[0] in PAGES:
+        q = environ.get("QUERY_STRING")
+        start_response("302 Found", [("Location", MOUNT + path + (f"?{q}" if q else "")), ("Cache-Control", "no-store"), ("Content-Length", "0")])
+        return [b""]
+    return _inner(environ, start_response)
+
+
+_inner, app.wsgi_app = app.wsgi_app, mounted
 
 
 # ---------- the clock ----------

@@ -77,6 +77,7 @@
   </div>
   <div>
     <button id="judge">Judge 60-Second Guided Mode</button>
+    <a href="/shift-cover" id="open-shift-cover"><button type="button">Open Light-Mode Shift Cover Console</button></a>
     <div class="unlock">
       <button class="secondary" id="reset">Reset to seed state</button>
     </div>
@@ -111,6 +112,9 @@
     <button id="sc-simulate">Simulate: Ramesh can't come tomorrow</button>
     <button class="secondary" id="sc-live">Run Live Shift Cover</button>
     <button class="secondary" id="sc-export">Export Payroll CSV</button>
+    <button class="secondary" id="sc-dictate">Dictate Shift Handover</button>
+    <button class="secondary" id="sc-dictate-sandbox">Sandbox Dictate Replay</button>
+    <div class="out" id="sc-handover">Shift handover log is empty.</div>
     <div class="out" id="sc-manager">Waiting for a shift cover request.</div>
     <div id="sc-approval" class="muted">Shift Pay Approval is empty.</div>
   </div>
@@ -824,6 +828,24 @@ $("sc-live").onclick = async () => {
     const board = await api("/api/voice-agent/shift-cover", postJSON({ transcript: "Ramesh can't come tomorrow." }));
     renderShiftCover(board, false);
   } catch (e) { $("sc-manager").textContent = "Error: " + e.message; }
+};
+$("sc-dictate-sandbox").onclick = async () => {
+  try {
+    const r = await fetch("/api/dictate/handover", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sandbox: true }) });
+    const d = await r.json();
+    $("sc-handover").textContent = "Sandbox Replay · " + (d.transcript || (d.notes || []).map(n => n.detail).join(" · "));
+  } catch (e) { $("sc-handover").textContent = "Error: " + e.message; }
+};
+$("sc-dictate").onclick = async () => {
+  if (sandboxOn()) {
+    $("sc-handover").textContent = "Unlock Live Sarvam Mode to dictate live. Sandbox Dictate Replay stays available.";
+    $("passcode").focus();
+    return;
+  }
+  try {
+    const r = await api("/api/dictate/handover", postJSON({ transcript: "Tandoor burner 2 needs servicing before lunch, 12 kg paneer received, Murugan covering 2 PM to 10 PM shift" }));
+    $("sc-handover").textContent = (r.notes || []).map(n => n.detail).join(" · ");
+  } catch (e) { $("sc-handover").textContent = "Error: " + e.message; }
 };
 $("sc-export").onclick = async () => {
   if (sandboxOn()) {

@@ -1,7 +1,8 @@
 import { PhoneIcon } from '@phosphor-icons/react'
 import { lazy, StrictMode, Suspense, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Route, Switch, useLocation } from 'wouter'
+import { Route, Router, Switch, useLocation } from 'wouter'
+import { BASE } from './lib/base'
 import { CallLayer } from './call/screen'
 import { Intro } from './demo/intro'
 import { StartPage } from './demo/start'
@@ -23,7 +24,7 @@ const DemoPage = lazy(() => import('./demo/demo').then(m => ({ default: m.DemoPa
 const frame = new URLSearchParams(location.search).get('frame')
 if (frame) document.documentElement.dataset.frame = frame
 const invite = new URLSearchParams(location.hash.slice(1)).get('join')
-if (invite) history.replaceState(null, '', '/')
+if (invite) history.replaceState(null, '', BASE)
 const TOKEN = 'sv.token5', SEEN = 'sv.seen'
 
 function App() {
@@ -63,8 +64,10 @@ function Pages() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Suspense fallback={<div className="mx-auto max-w-2xl px-4 pt-16"><Loading /></div>}><Pages /></Suspense>
-    <Toasts />
+    <Router base={BASE.slice(0, -1)}>
+      <Suspense fallback={<div className="mx-auto max-w-2xl px-4 pt-16"><Loading /></div>}><Pages /></Suspense>
+      <Toasts />
+    </Router>
   </StrictMode>,
 )
-if (import.meta.env.PROD) navigator.serviceWorker?.register('/sw.js').catch(() => {})
+if (import.meta.env.PROD) navigator.serviceWorker?.register(BASE + 'sw.js').catch(() => {})

@@ -1,5 +1,6 @@
 import { Menu } from '@base-ui/react/menu'
-import { CalendarDotsIcon, CaretUpDownIcon, CheckIcon, CookingPotIcon, HouseIcon, PhoneIcon, SlidersHorizontalIcon, TruckIcon, UsersThreeIcon, WalletIcon, WifiSlashIcon, type Icon } from '@phosphor-icons/react'
+import { ALONE } from '@/lib/base'
+import { CalendarDotsIcon, CaretUpDownIcon, CheckIcon, CookingPotIcon, HouseIcon, NotePencilIcon, PhoneIcon, SlidersHorizontalIcon, TruckIcon, UsersThreeIcon, WalletIcon, WifiSlashIcon, type Icon } from '@phosphor-icons/react'
 import { useContext, type ReactNode } from 'react'
 import { Link, useLocation } from 'wouter'
 import { useTalk } from '@/call/screen'
@@ -12,7 +13,7 @@ import { Avatar, Button, Mark, notify, Voice } from '@/ui/base'
 interface Place { to: string; name: string; Icon: Icon }
 const NAV: Place[] = [
   { to: '/', name: 'Home', Icon: HouseIcon }, { to: '/schedule', name: 'Schedule', Icon: CalendarDotsIcon },
-  { to: '/kitchen', name: 'Kitchen', Icon: CookingPotIcon }, { to: '/deliveries', name: 'Deliveries', Icon: TruckIcon }, { to: '/pay', name: 'Pay', Icon: WalletIcon },
+  { to: '/kitchen', name: 'Kitchen', Icon: CookingPotIcon }, { to: '/deliveries', name: 'Deliveries', Icon: TruckIcon }, { to: '/handover', name: 'Handover', Icon: NotePencilIcon }, { to: '/pay', name: 'Pay', Icon: WalletIcon },
   { to: '/calls', name: 'Calls', Icon: PhoneIcon }, { to: '/team', name: 'Team', Icon: UsersThreeIcon }, { to: '/limits', name: 'Limits', Icon: SlidersHorizontalIcon },
 ]
 const PHONE = ['/', '/schedule', '/pay', '/team'].map(to => NAV.find(t => t.to === to)!)
@@ -45,7 +46,7 @@ export function AccountMenu({ wide, leave, label = 'Language', out = 'Switch per
       <Menu.Portal><Menu.Positioner sideOffset={6} align={wide ? 'start' : 'end'} className="z-50"><Menu.Popup className={popup}>
         <Menu.Group><Menu.GroupLabel className="px-3 pt-2 pb-1 text-xs font-medium text-ink-2">{label}</Menu.GroupLabel>
           <Options value={d.me.lang} options={(Object.keys(d.langs) as Lang[]).map(id => ({ id, name: d.langs[id] }))} onChange={lang => void s.post('lang', { lang }).catch(e => notify(e.message))} /></Menu.Group>
-        {!FRAME && <><Menu.Separator className="mx-3 my-1 h-px bg-line" /><Menu.Item className={item} onClick={leave}>{out}</Menu.Item></>}
+        {!FRAME && <><Menu.Separator className="mx-3 my-1 h-px bg-line" />{!ALONE && <Menu.Item className={item} onClick={() => location.assign('/')}>Back to Full ShiftVoice OS</Menu.Item>}<Menu.Item className={item} onClick={leave}>{out}</Menu.Item></>}
       </Menu.Popup></Menu.Positioner></Menu.Portal>
     </Menu.Root>
   )

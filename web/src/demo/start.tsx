@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useLocation } from 'wouter'
+import { ALONE } from '@/lib/base'
 import { useAction } from '@/lib/live'
 import { demo, PLACES } from '@/lib/session'
 import type { DemoPerson, Place } from '@/lib/types'
@@ -14,7 +15,7 @@ export function StartPage({ enter, note }: { enter: (p: DemoPerson) => void; not
   const groups: [string, DemoPerson[]][] = d ? [['Owner and managers', d.people.filter(p => p.role !== 'staff').reverse()], ...[...new Set(staff.map(p => p.outlet))].map((o): [string, DemoPerson[]] => [`${o} team`, staff.filter(p => p.outlet === o)])] : []
   return (
     <main className="mx-auto grid max-w-6xl gap-10 px-4 pt-[calc(1.5rem+var(--top))] pb-[calc(2rem+var(--bottom))] lg:px-10 lg:pt-12">
-      <div className="flex items-center justify-between gap-4"><p className="flex items-center gap-3 font-medium"><Mark />ShiftVoice</p><Button size="sm" onClick={() => go('/intro')}>How it works</Button></div>
+      <div className="flex items-center justify-between gap-4"><p className="flex items-center gap-3 font-medium"><Mark />ShiftVoice</p><span className="flex flex-wrap justify-end gap-2">{!ALONE && <Button size="sm" look="plain" nativeButton={false} render={<a href="/" />}>Back to Full ShiftVoice OS</Button>}<Button size="sm" onClick={() => go('/intro')}>How it works</Button></span></div>
       <Problem>{note ?? a.error}</Problem>
       <div className="grid max-w-xl gap-6"><h1 className="text-2xl lg:text-3xl">Try a sample restaurant</h1>
         <div className="grid gap-3"><Choice label="Restaurant" options={PLACES} value={place} onChange={v => pick(v as Place)} /><p className="text-ink-2">{ABOUT[place]}</p></div>

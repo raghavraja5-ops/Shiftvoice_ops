@@ -10,7 +10,7 @@ import { CallSheet } from './calls'
 const csv = (d: LeadState) => {
   const rows = [['Name', 'Outlet', 'Shifts worked', 'Days missed', 'Regular pay', 'Extra shifts', 'Advances', 'Due'], ...d.pay.map(p => [p.name, p.outlet_name, p.worked, p.absent, p.base, p.extra, p.advance, p.total])]
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(c => `"${String(c).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv' })); a.download = `payroll-${d.month.id}.csv`; a.click()
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(c => `"${String(c).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv' })); a.download = `pay-${d.month.id}.csv`; a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 2000)
 }
 
@@ -33,7 +33,7 @@ export function PayPage() {
       <Panel className="lg:hidden">{d.pay.map(x => <Row key={x.id} onClick={() => setOpen(x.id)} title={x.name} sub={[plural(x.worked, 'shift'), x.extra && `${rupees(x.extra)} extra`, x.advance && `${rupees(x.advance)} advance`].filter(Boolean).join(', ')}><span className="font-medium">{rupees(x.total)}</span></Row>)}</Panel>
     </div>
     <PaySheet p={p} onClose={() => setOpen(null)} />
-    <Confirm look="primary" open={!!ask} onClose={() => setAsk(null)} title="Approve this pay list?" note="Everyone’s hisaab is locked in at today’s numbers, ready for payroll." yes="Approve" busy={!!a.busy} error={a.error} onYes={() => void approve()} />
+    <Confirm look="primary" open={!!ask} onClose={() => setAsk(null)} title="Approve this pay list?" note="Everyone’s hisaab is locked in at today’s numbers for payroll." yes="Approve" busy={!!a.busy} error={a.error} onYes={() => void approve()} />
   </>
 }
 
