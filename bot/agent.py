@@ -103,6 +103,7 @@ SAID = {"indiranagar": r"indira|இந்திரா|இந்த்ரா|इ�
         "ta-IN": r"tamil|தமிழ|तमिल|ತಮಿಳು|తమిళ", "hi-IN": r"hindi|ஹிந்தி|இந்தி(?!ரா)|हिंदी|हिन्दी|ಹಿಂದಿ|హిందీ", "te-IN": r"telugu|தெலுங்|तेलुगु|तेलुगू|ತೆಲುಗು|తెలుగు", "kn-IN": r"kannada|கன்னட|कन्नड़|कन्नड|ಕನ್ನಡ|కన్నడ", "en-IN": r"english|இங்கிலீஷ்|ஆங்கில|अंग्रेज|ಇಂಗ್ಲಿಷ್|ఇంగ్లీష్|ఇంగ్లిష్",
         "manager": r"manager|மேனேஜ|மேனஜ|மேலாள|मैनेजर|ಮ್ಯಾನೇಜ|మేనేజ", "owner": r"owner|partner|ஓனர்|முதலாளி|பார்ட்னர்|मालिक|ओनर|ಮಾಲೀಕ|ಓನರ್|ఓనర్|యజమాని",
         "number": r"ஆயிர|யிரம்|ரூபா|thousand|\bk\b|हज़ार|हजार|ಸಾವಿರ|వేలు|వేయి|వెయ్యి"}
+NAGAR = r"[^\s,.]+\s?(nagar|நகர|नगर|ನಗರ|నగర)[^\s,.]*"
 # The kinds of work, the way they're said.
 WORK = {"parotta": r"paro+t|பரோட்ட|புரோட்ட|परोट|पराठ|ಪರೋಟ|పరోట|పరాఠ", "biryani": r"bir+i?yani|பிரியா[ணன]|बिरया|ಬಿರಿಯಾ|ಬಿರ್ಯಾ|బిర్యా|బిరియా", "dosa": r"dosa|தோச|दोस|डोस|ದೋಸ|దోశ|దోస", "tandoor": r"tandoo?r|தந்தூ|தண்டூ|तंदू|तन्दू|ತಂದೂ|తందూ|తండూ",
         "meals": r"\bmeals?\b|மீல்ஸ்|சாப்பாடு|मील्स|ಮೀಲ್ಸ್|ಊಟ|మీల్స్", "curry": r"curry|கறி|கரி|குழம்பு|करी|सब्ज|ಕರಿ|ಪಲ್ಯ|కర్రీ|కూర", "prep": r"\bprep|helper|cutting|ஹெல்ப|கட்டிங்|ப்ரெப்|हेल्प|कटिंग|प्रेप|ಹೆಲ್ಪ|ಕಟಿಂಗ್|ಪ್ರೆಪ್|హెల్ప|కటింగ్|ప్రెప్",
@@ -659,7 +660,9 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         a = {"name": got.get("NAME"), "name_own": got.get("NAME_OWN") if "NAME" in got else None, "role": next(iter(pick(got.get("ROLE", ""), access.ROLES)), None), "outlet": next(iter(pick(got.get("OUTLET", ""), self.place.outlets)), None),
              "station": next(iter(pick(got.get("STATION", ""), self.place.stations)), None), "also": pick(got.get("ALSO", ""), self.place.stations) or None, "language": got.get("LANGUAGE"), "monthly_pay": int(re.sub(r"\D", "", got.get("PAY", "")) or 0) or None, "stop": got.get("STOP", "").lower().startswith("yes") or None}
         # Once there's a name, only one they just said can replace it.
-        words = f"{self.lately('user')} {self.other or ''}".lower()
+        words = re.sub(NAGAR, " ", f"{self.lately('user')} {self.other or ''}".lower())  # "Indiranagar" doesn't rename anyone Indira
+        if a["name"] and re.search(NAGAR, self.lately("user").lower()) and not any(x and x.lower().rstrip("\u0bcd\u094d\u0ccd\u0c4d") in words for x in (a["name"], a["name_own"])):
+            a["name"] = a["name_own"] = None
         if self.form.get("name") and not any(x and x.lower() in words for x in (a["name"], (a["name_own"] or "").rstrip("\u0bcd\u094d\u0ccd\u0c4d"))):
             a["name"] = a["name_own"] = None
         if self.taken and a["name"] and sounds(a["name"]) == sounds(self.taken) and len(a["name"].split()) < 2:

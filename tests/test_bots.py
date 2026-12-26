@@ -1131,6 +1131,19 @@ class Honest(Base):
         with mock.patch.object(speech, "stream_chat", lambda *x, **k: [("text", "NAME: Kiran B\nSTATION: biryani")]):
             self.assertNotIn("name", a.fill())
 
+    def test_an_outlet_never_becomes_a_name(self):
+        a = self.talk("vijay")
+        for form in ({"name": "Raj"}, {}):
+            a.form = dict(form)
+            a.msgs = [{"role": "user", "content": "இந்திராநகர், தமிழ், 21000 ரூபாய்"}]
+            with mock.patch.object(speech, "stream_chat", lambda *x, **k: [("text", "NAME: Indira\nNAME_OWN: இந்திரா\nOUTLET: indiranagar")]):
+                got = a.fill()
+            self.assertNotIn("name", got)
+            self.assertEqual((got["outlet"], got["language"], got["monthly_pay"]), (IND, "ta-IN", 21000))
+        a.msgs = [{"role": "user", "content": "இல்ல, இந்திரா. இந்திராநகர் தான்"}]
+        with mock.patch.object(speech, "stream_chat", lambda *x, **k: [("text", "NAME: Indira\nNAME_OWN: இந்திரா")]):
+            self.assertEqual(a.fill()["name"], "Indira")
+
     def test_nobody_is_added_until_they_are(self):
         a = self.talk("vijay")
         a.form = {"name": "Raj"}
