@@ -116,7 +116,7 @@ class TelegramAllowlistTests(unittest.TestCase):
         registered = telegram_bot.ensure_webhook(force=True)
         self.assertTrue(registered)
         hook = next(item for item in self.sent if item["method"] == "setWebhook")
-        self.assertEqual(hook["payload"]["url"], "https://shiftvoice-os.apps.grok.bot/api/telegram/webhook")
+        self.assertEqual(hook["payload"]["url"], "https://shiftvoice-os.vercel.app/api/telegram/webhook")
         self.assertNotIn("TESTTOKEN", str(hook))
         delivered = telegram_bot.notify_allowed("Spice Courtyard kitchen update.")
         self.assertEqual(delivered["status"], "Sent via Telegram")

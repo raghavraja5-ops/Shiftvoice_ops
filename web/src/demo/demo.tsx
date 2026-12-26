@@ -1,9 +1,10 @@
 import { ArrowClockwiseIcon, InfoIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { useLocation } from 'wouter'
+import { Link, useLocation } from 'wouter'
 import { cn } from '@/lib/format'
 import { useAction } from '@/lib/live'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
+import { Pin } from '@/auth/sign-in'
 import { usePhones, type Phones } from '@/lib/ringing'
 import { demo, PLACES } from '@/lib/session'
 import type { Demo, DemoPerson, Lang, Place } from '@/lib/types'
@@ -35,7 +36,11 @@ export function DemoPage() {
   const [place, setPlace] = useState(demo.at), [d, setD] = useState(demo.get), [who, setWho] = useState(d?.star ?? ''), [lead, setLead] = useState('vijay'), [at, setAt] = useState<'desk' | 'phone'>('phone')
   const a = useAction(), wide = useWide(), tiny = useSyncExternalStore(watch, () => small.matches), [, go] = useLocation(), was = useRef<string | null>(null)
   const show = (x: Demo) => { was.current = null; setFresh(''); setWho(x.star); setLead('vijay'); setAt('phone'); setD(x) }
-  const start = (p = place) => a.run('new', async () => { setD(null); show(await demo.start(p)) })
+  const [asks, setAsks] = useState(false), [pin, setPin] = useState('')
+  const start = (p = place, pin?: string) => a.run('new', async () => {
+    setD(null)
+    try { show(await demo.start(p, pin)); setAsks(false); setPin('') } catch (e) { if (!(e instanceof ApiError) || e.status !== 401) throw e; setAsks(true); setPin(''); if (pin) throw e }
+  })
   const now = usePhones(d, () => void start())
   const open = (p: Place) => { if (a.busy || p === place) return; setPlace(p); demo.open(p); const has = demo.get(p); if (has) show(has); else void start(p) }
   useEffect(() => { if (!d) void start() }, []) // eslint-disable-line
@@ -75,10 +80,20 @@ export function DemoPage() {
   const [step, text] = d ? next(d, now, who === fresh ? fresh : undefined) : [1, 'Opening the restaurant'], id = d?.people[0].token
   function pick(key: string) { const p = d!.people.find(x => x.key === key)!; if (p.role === 'staff') { setWho(key); setAt('phone') } else { setLead(key); setAt('desk') } }
   const option = (p: DemoPerson) => <option key={p.key} value={p.key}>{p.name}, {p.role === 'staff' ? `${p.lang}, ${p.title.toLowerCase()}` : p.role_name.toLowerCase()}</option>
+  if (asks && !d) return (
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col px-5 pt-[calc(1.5rem+var(--top))] pb-[calc(1.5rem+var(--bottom))]">
+      <div className="flex min-h-12 items-center justify-between gap-4"><Link href="/" className="press flex items-center gap-3 rounded-xl font-medium"><Mark />ShiftVoice</Link></div>
+      <form className="my-auto grid gap-5 py-10" onSubmit={e => { e.preventDefault(); void start(place, pin) }}>
+        <div className="grid gap-2"><h1 className="text-2xl">Open a private copy</h1><p className="text-ink-2">Both screens side by side, in a restaurant only you can see.</p></div>
+        <Pin label="PIN" value={pin} onChange={setPin} /><Problem>{a.error}</Problem>
+        <Button type="submit" look="primary" busy={!!a.busy} disabled={pin.length < 5}>Open</Button>
+      </form>
+    </main>
+  )
   return (
     <div className="flex h-dvh flex-col bg-well">
       <header className="pt-safe"><div className="flex h-16 items-center gap-2 px-4 lg:gap-6 lg:px-6">
-        <a href="/" aria-label="ShiftVoice, start page" className="press flex h-10 items-center gap-3 rounded-xl font-medium max-[23rem]:hidden"><Mark /><span className="max-lg:hidden">ShiftVoice</span></a>
+        <Link href="/" aria-label="ShiftVoice, sign in" className="press flex h-10 items-center gap-3 rounded-xl font-medium max-[23rem]:hidden"><Mark /><span className="max-lg:hidden">ShiftVoice</span></Link>
         <Choice label="Restaurant" options={PLACES} value={place} onChange={v => open(v as Place)} className="bg-well-2 max-lg:flex-1 max-sm:[&>button]:px-2 max-[23rem]:[&>button]:px-1 max-[23rem]:[&>button]:text-xs" />
         <span className="hidden flex-1 lg:block" />
         <Button size="sm" look="plain" className="hover:bg-well-2 max-lg:hidden" onClick={() => go('/intro')}>How it works</Button>
@@ -95,11 +110,11 @@ export function DemoPage() {
       <main className={cn('flex min-h-0 flex-1 justify-center gap-8 lg:px-6 lg:pb-6', !wide && !tiny && 'pb-6')}>
         {d && <section aria-label="Owner or manager" className={cn('min-h-0 min-w-0 flex-col gap-3', wide ? 'flex flex-[1173_1_0] max-w-[1173px]' : at === 'desk' ? 'flex w-full' : 'hidden')}>
           {wide && <Choice label="Whose iPad" className="self-center bg-well-2" options={leads.map(p => ({ id: p.key, name: `${p.name}, ${p.role_name.toLowerCase()}` }))} value={lead} onChange={setLead} />}
-          <div className="min-h-0 flex-1"><Device key={id! + lead} kind="tablet" frame={wide} who={lead} label="iPad, owner or manager" /></div>
+          <div className="min-h-0 flex-1"><Device key={id! + lead} kind="tablet" frame={wide} who={lead} role={leads.find(p => p.key === lead)?.role ?? 'owner'} label="iPad, owner or manager" /></div>
         </section>}
         {d && <section aria-label="Staff" className={cn('min-h-0 min-w-0 flex-col gap-3', wide ? 'flex w-[clamp(17rem,24vw,24.6875rem)] shrink-0' : at === 'phone' ? 'flex w-full' : 'hidden')}>
           {wide && <label><span className="sr-only">Whose iPhone</span><Select value={who} onChange={e => setWho(e.target.value)}>{staff.map(option)}</Select></label>}
-          <div className="min-h-0 flex-1"><Device key={id! + who} kind="phone" frame={!tiny} who={who} label="iPhone, staff" /></div>
+          <div className="min-h-0 flex-1"><Device key={id! + who} kind="phone" frame={!tiny} who={who} role="staff" label="iPhone, staff" /></div>
         </section>}
       </main>
     </div>

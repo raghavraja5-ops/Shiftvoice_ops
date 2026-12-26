@@ -56,7 +56,7 @@ function Ringing({ ring, from, lang, quiet, answer, decline }: { ring: Call; fro
     <Stage label={`${from} ${w.calling}`}>
       <div className="flex flex-1 flex-col justify-center gap-10">
         <Voice className="voice-ring bar-12 h-32 w-auto justify-start" />
-        <div><h1 className="text-3xl">{from}</h1><p className="mt-1 text-xl text-canvas/70">{w.calling}{ring.by && `, ${w.by.replace('{n}', ring.by)}`}</p></div>
+        <div className="min-w-0"><h1 className="text-3xl">{from}</h1><p className="mt-1 text-xl text-canvas/70">{w.calling}{ring.by && `, ${w.by.replace('{n}', ring.by)}`}</p></div>
         {about && <div className={cn('rounded-2xl p-5 text-ink', tint(ring.shift!.station))}><p className="text-xl font-medium">{about.title}</p><p>{ring.shift!.label === 'tomorrow' ? w.tomorrow : ring.shift!.label === 'today' ? w.today : ring.shift!.label}, {about.time}</p></div>}
       </div>
       <div className="grid grid-cols-2 gap-3">

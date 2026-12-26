@@ -9,7 +9,7 @@ import time
 import simple_websocket
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from . import access, engine, kitchen, push, speech, view
+from . import access, accounts, engine, flows, kitchen, pg, push, speech, store, view
 from .config import LANGS, OUTLETS, PLACES, SPELT
 from .live import Live
 from .store import bump, db, hashed, new_session, spend, who
@@ -59,7 +59,7 @@ def _passcode_for_paid_voice():
 
 app.json.sort_keys = False
 app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
-CAPS = {"day": int(os.environ.get("BOT_CAP_DAY", 400)), "ws": int(os.environ.get("BOT_CAP_WS", 60)), "ip": int(os.environ.get("BOT_CAP_IP", 60)), "slips": int(os.environ.get("BOT_CAP_SLIPS", 80))}
+CAPS = {"day": int(os.environ.get("BOT_CAP_DAY", 400)), "ws": int(os.environ.get("BOT_CAP_WS", 60)), "shared": int(os.environ.get("BOT_CAP_SHARED", 250)), "ip": int(os.environ.get("BOT_CAP_IP", 60)), "slips": int(os.environ.get("BOT_CAP_SLIPS", 80))}
 SLIP, SLIPS = 8 << 20, {"image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG", "application/pdf": b"%PDF"}
 LINES = {}  # person: the call they're on
 
@@ -87,6 +87,11 @@ def _refuse(e):
     return jsonify(error=str(e)), 409
 
 
+@app.errorhandler(accounts.Wrong)
+def _wrong(e):
+    return jsonify(error=str(e)), e.code
+
+
 @app.errorhandler(404)
 def _lost(e):
     return jsonify(error="Not found."), 404
@@ -111,6 +116,8 @@ def _headers(r):
                                             "img-src 'self' data:; media-src 'self' blob: data:; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
     if request.path.startswith("/api/"):
         r.headers["Cache-Control"] = "no-store"
+    if store.URL:
+        push.flush()
     return r
 
 
@@ -122,7 +129,20 @@ def me():
     if not p:
         raise Bad("Please sign in again.", 401)
     request.person = p
+    beat(p["ws"])
     return p
+
+
+def beat(ws):
+    """What the clock does on a machine that's always on, done by the open screens where there isn't one."""
+    if store.URL and pg.due(db(), ws):
+        try:
+            engine.tick(ws)
+            push.again()
+            if pg.due(db(), "", 3600):
+                clean()
+        except Exception as e:
+            print("clock", type(e).__name__, e, flush=True)
 
 
 def body():
@@ -145,7 +165,9 @@ def outlet_of(p, given):
 
 @app.post("/api/demo")
 def demo():
-    ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "?").split(",")[0].strip()  # a soft limit; BOT_CAP_DAY is the hard one
+    ip = far()
+    if not accounts.invited(body().get("key")) and not who((request.cookies.get("shiftcover_session") or "").strip()):
+        accounts.knock(body().get("pin"), ip)
     if not spend("ip:" + hashed(ip)[:16], 1, CAPS["ip"]):
         raise Bad("Too many new demos from this network today.", 429)
     which = body().get("place") or "erode"
@@ -175,6 +197,61 @@ def demo_phone():
     return jsonify({**card(x), "token": new_session(x)})
 
 
+def far():
+    """The address a request came from: a soft limit, since a caller can claim any. The limits per name and per day are the hard ones."""
+    return (request.headers.get("X-Forwarded-For") or request.remote_addr or "?").split(",")[0].strip()
+
+
+def welcome(p, **more):
+    return jsonify(token=new_session(p), name=p["name"], role=p["role"], **more)
+
+
+@app.post("/api/sign-in")
+def sign_in():
+    d = body()
+    p = accounts.sign_in(d.get("name"), d.get("pin"), far())
+    engine.log(p["ws"], p["outlet"], p, "Signed in")
+    return welcome(p)
+
+
+@app.post("/api/sign-out")
+def sign_out():
+    token = (request.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+    db().run("delete from sessions where token=?", hashed(token))
+    r = jsonify(ok=True)
+    r.delete_cookie("shiftcover_session", path="/")
+    return r
+
+
+@app.post("/api/pin")
+def pin():
+    p, d = me(), body()
+    accounts.set_pin(p, d.get("pin"), d.get("was"))
+    return jsonify(ok=True)
+
+
+@app.get("/api/judges")
+def judges():
+    d, key = accounts.judges(), request.args.get("key")
+    d["open"] = accounts.invited(key)
+    for x in d["places"]:
+        x["qr"] = drawn(f"{site()}/judges?key={key.strip()}" if d["open"] else f"{site()}/staff?name={next(p['sign_in'] for p in x['people'] if p['role'] == 'staff')}")
+    return jsonify(d)
+
+
+@app.post("/api/judge")
+def judge():
+    p = accounts.visit(body().get("key"), body().get("name"))
+    engine.log(p["ws"], p["outlet"], p, "Signed in")
+    return welcome(p)
+
+
+@app.post("/api/fresh")
+def fresh():
+    accounts.fresh(me())
+    return jsonify(ok=True)
+
+
 @app.post("/api/join")
 def join():
     code = str(body().get("code") or "")
@@ -186,9 +263,10 @@ def join():
         if not p:
             raise Bad("This invite is no longer valid.", 410)
         db().run("update invites set used=? where code=?", time.time(), hashed(code))
+        accounts.new_link(p["id"])
         engine.log(p["ws"], p["outlet"], p, "Joined on a phone")
         bump(p["ws"])
-        return jsonify(token=new_session(p), name=p["name"])
+        return welcome(p)
 
 
 # ---------- the app ----------
@@ -251,6 +329,14 @@ def do():
         engine.ask_limit(p, d.get("key"), d.get("value"))
     elif kind == "settle_ask":
         engine.settle_ask(p, i, bool(d.get("yes")))
+    elif kind == "flow":
+        flows.change(p, i, d.get("on"), d.get("at"))
+    elif kind == "run_flow":
+        return jsonify(names=flows.start(p["ws"], i, p, p["outlet"] or d.get("outlet")))
+    elif kind == "tell":
+        return jsonify(n=flows.tell(p, d.get("text"), d.get("to")))
+    elif kind == "heard":
+        flows.heard(p, i)
     else:
         raise Bad("I don't know that button.")
     return jsonify(ok=True)
@@ -336,8 +422,8 @@ def live():
             return no("Voice isn't connected on this server.")
         if LINES.get(p["id"]) or len(LINES) >= 12:
             return no("You're already on a call." if LINES.get(p["id"]) else "All lines are busy. Try again in a minute.")
-        if not spend("calls", 1, CAPS["day"]) or not spend("calls:" + p["ws"], 1, CAPS["ws"]):
-            return no("This demo has used its calls for today. Everything else still works.")
+        if not spend("calls", 1, CAPS["day"]) or not spend("calls:" + p["ws"], 1, CAPS["shared" if p["ws"].startswith("sample-") else "ws"]):
+            return no("All of today’s calls have been used. Everything else still works.")
         LINES[p["id"]] = True
         try:
             Live(ws, p, engine.answer(p, str(d["call"])) if d.get("call") else engine.open_talk(p), d.get("topic")).run()
@@ -456,16 +542,23 @@ def spell_name(x):
         db().run("update people set own=? where id=?", own, x["id"])
 
 
+def site():
+    return (os.environ.get("BOT_URL") or request.host_url).rstrip("/") + MOUNT
+
+
+def drawn(link):
+    import segno
+    return segno.make(link, error="m").svg_data_uri(scale=6, border=2)
+
+
 def invite(p, x):
     """A link that signs one person in, once, within a day."""
-    import segno
     code = secrets.token_urlsafe(16)
     db().put("invites", code=hashed(code), person=x["id"], ws=p["ws"], expires=time.time() + 86400)
     if x["lang"] != "en-IN" and speech.ready() and speech.script(x["own"]) != x["lang"] and x["name"] not in SPELT:
         threading.Thread(target=spell_name, args=(x,), daemon=True).start()
-    base = (os.environ.get("BOT_URL") or request.host_url).rstrip("/")
-    link = f"{base}{MOUNT}/#join={code}"
-    return jsonify(id=x["id"], link=link, name=x["name"], qr=segno.make(link, error="m").svg_data_uri(scale=6, border=2))
+    link = f"{site()}/#join={code}"
+    return jsonify(id=x["id"], link=link, name=x["name"], qr=drawn(link))
 
 
 @app.post("/api/lang")
@@ -503,7 +596,9 @@ def voice_open():
 
 @app.get("/healthz")
 def health():
-    return jsonify(ok=True, voice=speech.ready())
+    t = time.time()
+    db().one("select 1 n")
+    return jsonify(ok=True, voice=speech.ready(), data="postgres" if store.URL else "file", data_ms=round((time.time() - t) * 1000, 1))
 
 
 MOUNT = "/shift-cover"
@@ -527,7 +622,7 @@ def squeeze(p, r):
     r.headers["Content-Encoding"] = "gzip"
 
 
-PAGES = ("demo", "intro", "schedule", "kitchen", "deliveries", "handover", "pay", "calls", "team", "limits")
+PAGES = ("owner", "manager", "staff", "sign-in", "judges", "start", "demo", "intro", "schedule", "kitchen", "deliveries", "handover", "workflows", "pay", "calls", "team", "limits")
 
 
 @app.get("/")
@@ -565,16 +660,12 @@ _inner, app.wsgi_app = app.wsgi_app, mounted
 # ---------- the clock ----------
 
 KEEP_DAYS = 7
-TABLES = ("push", "people", "sessions", "invites", "shifts", "covers", "calls", "ledger", "notes", "payruns", "asks", "log")
 
 
 def clean():
-    for w in db().rows("select id from ws where seen<?", time.time() - KEEP_DAYS * 86400):
-        with db().tx():
-            for t in TABLES:
-                db().run(f"delete from {t} where ws=?", w["id"])
-            db().run("delete from ws where id=?", w["id"])
-        kitchen.forget(w["id"])
+    for w in db().rows("select id from ws where demo=1 and seen<?", time.time() - KEEP_DAYS * 86400):  # only samples: a real restaurant is kept
+        accounts.wipe(w["id"])
+    db().run("delete from tries where until<?", time.time())
 
 
 def clock():
@@ -582,7 +673,7 @@ def clock():
     while True:
         time.sleep(2)
         try:
-            for w in db().rows("select id from ws where seen>? or id in (select ws from push)", time.time() - 7200):
+            for w in db().rows("select id from ws where seen>? or demo=0 or id in (select ws from push)", time.time() - 7200):
                 engine.tick(w["id"])
             push.again()
             if n % 1800 == 0:
@@ -594,7 +685,8 @@ def clock():
 
 def start():
     push.start()
-    threading.Thread(target=clock, daemon=True).start()
+    if not store.URL:
+        threading.Thread(target=clock, daemon=True).start()
     return app
 
 

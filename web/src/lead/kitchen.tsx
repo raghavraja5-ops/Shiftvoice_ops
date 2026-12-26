@@ -105,11 +105,22 @@ function ClaimSheet({ b, onClose }: { b: Board | null; onClose: () => void }) {
   return <Sheet open={!!b} onClose={onClose} title={`${rupees(x.claim)} to claim`} note={x.supplier}><div className="grid gap-6"><Choice label="Language" value={m.lang} onChange={setLang} options={x.messages.map(y => ({ id: y.lang, name: y.lang }))} /><Letter title="Message" text={m.text} /></div></Sheet>
 }
 
+/** A phone's photo can be larger than a host accepts, and the reading needs far less. */
+async function lighter(file: File): Promise<Blob> {
+  if (file.size < 3e6 || !file.type.startsWith('image/')) return file
+  try {
+    const b = await createImageBitmap(file), k = Math.min(1, 2400 / Math.max(b.width, b.height)), c = document.createElement('canvas')
+    c.width = Math.round(b.width * k); c.height = Math.round(b.height * k)
+    c.getContext('2d')!.drawImage(b, 0, 0, c.width, c.height)
+    return await new Promise<Blob>(ok => c.toBlob(x => ok(x && x.size < file.size ? x : file), 'image/jpeg', 0.88))
+  } catch { return file }
+}
+
 function ScanSheet({ open, boards, onClose }: { open: boolean; boards: Board[]; onClose: () => void }) {
   const { s } = useLead(), a = useAction(), pick = useRef<HTMLInputElement>(null), [outlet, setOutlet] = useState(''), [got, setGot] = useState<Slip | null>(null)
   useEffect(() => { if (open) { setGot(null); a.clear() } }, [open]) // eslint-disable-line
   const at = outlet || boards[0]?.outlet || ''
-  const send = (file?: File) => a.run(file ? 'own' : 'sample', async () => { const f = new FormData(); f.set('outlet', at); if (file) f.set('slip', file); setGot(await s.post<Slip>('kitchen/slip', f, 90000)) })
+  const send = (file?: File) => a.run(file ? 'own' : 'sample', async () => { const f = new FormData(); f.set('outlet', at); if (file) f.set('slip', await lighter(file)); setGot(await s.post<Slip>('kitchen/slip', f, 90000)) })
   return <Sheet open={open} onClose={onClose} title={got ? 'Added to the stock' : 'Scan a slip'} note={got?.supplier || undefined} footer={got ? <Button onClick={onClose}>Done</Button> : undefined}>
     {got ? <div className="grid gap-4"><Panel>{got.added.map(x => <Row key={x.name} title={x.name} sub={`${amount(x.now, x.unit)} in stock now`}><span>+{amount(x.came, x.unit)}</span></Row>)}{!got.added.length && <Empty title="Nothing added" />}</Panel>{got.skipped.length > 0 && <p className="text-sm text-ink-2">Not on this kitchen’s list: {got.skipped.join(', ')}</p>}</div>
       : <div className="grid gap-6">{boards.length > 1 && <Field label="Outlet"><Select value={at} onChange={e => setOutlet(e.target.value)}>{boards.map(b => <option key={b.outlet} value={b.outlet}>{b.name}</option>)}</Select></Field>}

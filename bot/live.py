@@ -20,7 +20,7 @@ from .agent import Agent
 from .speech import words
 
 HMM = set("hmm hm mm mhm haan han haa ha ok okay achha accha acha right yes yeah ji sari seri aama aam howdu hau sari हाँ हां हम्म अच्छा जी ठीक ஆமா ஆமாங்க சரி சரிங்க ஓகே ம் ஹ்ம் ಹೌದು ಸರಿ ಹಾ ಹ್ಮ್ అవును సరే ఆ ఊ హా".split())
-QUIET, GIVE_UP, LONGEST = 11, 24, 360  # seconds
+QUIET, GIVE_UP, LONGEST = 11, 24, 275 if os.environ.get("VERCEL") else 360  # seconds. Vercel closes a connection at 300
 PAUSE, TALKING = 1.1, 4  # how long to wait for the rest of a sentence: after a pause, and once they've started again
 
 
@@ -282,7 +282,12 @@ class Live:
         """English for the manager, who may not read the language of the call."""
         name = self.p["name"]
         job = "a restaurant worker" if self.p["role"] == "staff" else f"the restaurant's {self.p['role']}"
-        who = f"Speaker: someone calling for the restaurant. Listener: {name}, {job}." if who == "bot" else f"Speaker: {name}, {job}. Listener: someone calling for the restaurant."
+        place, by = self.a.place.name, self.a.by and self.a.by["name"]
+        caller = f"someone calling from the restaurant {place}" + (f" on behalf of {by}. The speaker is not {by} and never says they are: 'speaking on behalf of' stays that way" if by else "")
+        if who == "bot" and (hello := self.a.greeted) and text.startswith(hello[0]):  # the opening line is always the same, so its English is too
+            rest = text[len(hello[0]):].strip()
+            return hello[1] + (" " + (speech.english(rest, f"Speaker: {caller}. Listener: {name}, {job}.", before) or speech.translate(rest, lang) or "") if rest else "")
+        who = f"Speaker: {caller}. Listener: {name}, {job}." if who == "bot" else f"Speaker: {name}, {job}. Listener: someone calling from the restaurant {place}."
         return speech.english(text, who, before) or speech.translate(text, lang)
 
     def watch(self):

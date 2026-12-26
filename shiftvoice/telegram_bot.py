@@ -20,7 +20,7 @@ import persist
 import state
 
 TG_TOKEN_VARS = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_TOKEN", "TG_BOT_TOKEN")
-PUBLISHED_URL = "https://shiftvoice-os.apps.grok.bot"
+PUBLISHED_URL = "https://shiftvoice-os.vercel.app"
 WEBHOOK_PATH = "/api/telegram/webhook"
 
 status = {

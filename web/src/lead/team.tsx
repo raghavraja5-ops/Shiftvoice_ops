@@ -47,8 +47,8 @@ function PersonSheet({ p, fresh, onClose }: { p: Person | null; fresh: boolean; 
   const x = p ?? last
   if (!x) return null
   return <><Sheet open={!!p} onClose={onClose} title={fresh ? `${x.name} is added` : x.name} note={`${x.title}, ${x.outlet_name}`} footer={fresh ? <Button onClick={onClose}>Done</Button> : x.can ? <Button look="danger" onClick={() => setAsk(true)}>Remove {x.name}</Button> : undefined}>
-    <div className="grid gap-6">{!fresh && <Facts rows={([['Stations', x.skills.map(k => d.stations[k].name).join(', ')], ['Language', x.lang]] as [string, string][]).filter(r => r[1])} />}
-      {x.can && (link ? <SignIn x={link} /> : <Button busy={!!a.busy} onClick={() => void code(x)}>Sign in on their phone</Button>)}<Problem>{a.error}</Problem></div></Sheet>
+    <div className="grid gap-6">{!fresh && <Facts rows={([['Sign-in name', x.sign_in ?? ''], ['Stations', x.skills.map(k => d.stations[k].name).join(', ')], ['Language', x.lang]] as [string, string][]).filter(r => r[1])} />}
+      {x.can && (link ? <SignIn x={link} /> : <Button busy={!!a.busy} onClick={() => void code(x)}>{x.joined ? 'New sign-in link' : 'Sign in on their phone'}</Button>)}<Problem>{a.error}</Problem></div></Sheet>
     <Confirm open={ask} onClose={() => setAsk(false)} title={`Remove ${x.name}?`} note="They’ll be signed out everywhere. Their pay record stays." yes="Remove" busy={a.busy === 'r'} error={a.error} onYes={() => void a.run('r', () => s.post('team', { remove: x.id })).then(ok => { if (ok) { setAsk(false); onClose() } })} /></>
 }
 

@@ -20,6 +20,8 @@ PERMS = {
     "delivery.settle": ("Settle a delivery and scan slips", LEAD),
     "handover.write": ("Leave and read handover notes", LEAD),
     "team.manage": ("Add and remove people", LEAD),
+    "flows.run": ("Call the whole team with a message, or start a stock count", LEAD),
+    "flows.change": ("Choose which calls run by themselves, and when", OWNER),
     "rules.change": ("Change the limits", OWNER),
 }
 
@@ -48,11 +50,14 @@ def sees_pay(viewer, person):
     return viewer["role"] == "manager" and person["role"] == "staff" and person["outlet"] == viewer["outlet"]
 
 
+PRIVATE = ("talk", "brief")  # a call someone starts themselves, and a summary made for one person
+
+
 def reads_call(viewer, call):
-    """A manager reads calls about shifts at their outlet, and their own. The owner reads every call, also the ones people start themselves."""
+    """A manager reads the calls their outlet's staff get, and their own. The owner reads every call, also the ones people start themselves."""
     if viewer["role"] == "staff":
         return False
-    return viewer["role"] == "owner" or viewer["id"] == call["person"] or call["kind"] != "talk" and can(viewer, "calls.view", call["outlet"])
+    return viewer["role"] == "owner" or viewer["id"] == call["person"] or call["kind"] not in PRIVATE and can(viewer, "calls.view", call["outlet"])
 
 
 def can_manage(viewer, role, outlet):

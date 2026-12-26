@@ -7,11 +7,12 @@ import { PayPage } from './pay'
 import { SchedulePage } from './schedule'
 import { Shell } from './shell'
 import { LimitsPage, TeamPage } from './team'
+import { WorkflowsPage } from './workflows'
 
 export default function Lead({ leave }: { leave: () => void }) {
   return <Shell leave={leave}><Switch>
     <Route path="/schedule" component={SchedulePage} /><Route path="/kitchen" component={KitchenPage} /><Route path="/deliveries" component={DeliveriesPage} /><Route path="/handover" component={HandoverPage} />
-    <Route path="/pay" component={PayPage} /><Route path="/calls" component={CallsPage} />
+    <Route path="/pay" component={PayPage} /><Route path="/workflows" component={WorkflowsPage} /><Route path="/calls" component={CallsPage} />
     <Route path="/team" component={TeamPage} /><Route path="/limits" component={LimitsPage} /><Route component={HomePage} />
   </Switch></Shell>
 }

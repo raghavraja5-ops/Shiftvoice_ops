@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 
-from . import access, engine, store
+from . import access, engine, pg, store
 from .config import LANGS, OUTLETS, OWN_OUTLET, PLACES
 from .engine import Refuse
 from .store import bump, db
@@ -36,7 +36,7 @@ MADE_OF = {"MB": "kg of mutton", "CB": "kg of chicken", "C65": "kg of chicken", 
 STATUS = {"86": "out", "low_below_par": "low", "low": "low"}
 OPEN = 60  # boards kept open at once
 
-_at, _boards = threading.local(), collections.OrderedDict()
+_at, _boards, _open = threading.local(), collections.OrderedDict(), {}
 _shared, _english = state.conn, loops._english_draft
 
 
@@ -64,6 +64,10 @@ def board(ws, outlet):
     key, place = f"{ws}-{outlet}", engine.place(ws)
     if outlet not in place.outlets:
         raise Refuse("I don't know that outlet.")
+    if store.URL:
+        with _hosted(ws, outlet, place) as c:
+            yield c
+        return
     with state._lock:
         path = os.path.join(folder(), key + ".db")
         c = _boards.pop(path, None)
@@ -89,6 +93,47 @@ def board(ws, outlet):
             _at.conn, _at.place, _at.outlet = was
 
 
+@contextlib.contextmanager
+def _hosted(ws, outlet, place):
+    """The same board on a host that keeps no files: read from the database, and put back if it changed."""
+    key, d = f"{ws}-{outlet}", db()
+    with state._lock:
+        was = getattr(_at, "conn", None), getattr(_at, "place", None), getattr(_at, "outlet", None)
+        if key in _open:  # already being worked on further up, and saved there
+            _at.conn, _at.place, _at.outlet = _open[key], place, outlet
+            try:
+                yield _open[key]
+            finally:
+                _at.conn, _at.place, _at.outlet = was
+            return
+        c, v = pg.board(d, key, _boards.pop(key, None), _blank)  # out of the kept ones until it's safely back: a failed change leaves with it
+        before = c.total_changes if v else -1
+        _open[key] = c
+        _at.conn, _at.place, _at.outlet = c, place, outlet
+        try:
+            if not v or not state.rows("select 1 from meta where key='ready'"):
+                _start(c, ws, outlet, place)
+            yield c
+        finally:
+            del _open[key]
+            _at.conn, _at.place, _at.outlet = was
+        c.commit()
+        if c.total_changes != before:
+            if not pg.save(d, key, ws, c, v):
+                raise Refuse("Someone else changed this at the same moment. Try again.")
+            v += 1
+        _boards[key] = c, v
+        while len(_boards) > OPEN:
+            _boards.popitem(last=False)[1][0].close()
+
+
+def _blank():
+    c = sqlite3.connect(":memory:", check_same_thread=False)
+    c.row_factory = sqlite3.Row
+    c.executescript(state.SCHEMA)
+    return c
+
+
 def _start(c, ws, outlet, place):
     """The sample board. The first outlet is mid-shift, with a few things low. The other is fully stocked."""
     state.reset_state()
@@ -104,6 +149,11 @@ def _start(c, ws, outlet, place):
 
 
 def forget(ws):
+    if store.URL:
+        for o in OUTLETS:
+            _boards.pop(f"{ws}-{o}", None)
+        db().run("delete from boards where ws=?", ws)
+        return
     with state._lock:
         for o in OUTLETS:
             path = os.path.join(folder(), f"{ws}-{o}.db")
@@ -165,6 +215,14 @@ def brief(ws, outlet):
         x = _delivery(_at.place, outlet)
         return {"outlet": outlet, "out": [y["name"] for y in _items() if y["status"] == "out"], "low": [f"{y['name']}, {y['left']:g} {y['unit']} left" for y in _items() if y["status"] == "low"],
                 "supplier": x["supplier"], "ordered": x["ordered"], "received": x["received"], "damaged": x["damaged"], "claim": x["claim"] if x["open"] else 0, "dishes": [r["name"] for r in c.execute("select name from menu_stock order by rowid")]}
+
+
+def uncounted(ws, outlet, since):
+    """What a closing count still has to ask about: the raw stock first, then whatever is finished or low."""
+    with board(ws, outlet):
+        rows = [x for x in _items() if not x["at"] or x["at"] < since - 60]
+    first = [x for k in RAW for x in rows if x["id"] == k]
+    return [{"name": x["name"], "unit": x["unit"]} for x in first + [x for x in rows if x["id"] not in RAW and x["status"] != "ok"]]
 
 
 # ---------- changing ----------

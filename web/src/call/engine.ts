@@ -5,7 +5,7 @@ import type { Line } from '@/lib/types'
 export type Phase = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'ended'
 export interface Card { title: string; detail: string; state: 'form' | 'ask' | 'saved'; fields?: [string, string][]; missing?: string[]; person?: string }
 /** What a call was started for, when a button already said it. */
-export type Topic = 'person' | 'limits' | 'kitchen' | 'delivery'
+export type Topic = 'person' | 'limits' | 'kitchen' | 'delivery' | 'tell'
 export interface CallView { phase: Phase; lines: Line[]; hearing: string; card: Card | null; muted: boolean; mic: boolean; error: string | null; readers: string[] }
 
 /** One live call from this phone: the microphone goes out, the voice comes back, and either side can cut in. */

@@ -53,7 +53,7 @@ export function Section({ title, aside, children, className }: { title: string; 
   )
 }
 export const PageTitle = ({ title, children }: { title: string; children?: ReactNode }) => (
-  <div className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 lg:mb-8"><h1 className="text-2xl lg:text-3xl">{title}</h1>{children && <div className="flex flex-wrap items-center gap-2">{children}</div>}</div>
+  <div className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 lg:mb-8"><h1 className="text-2xl lg:text-3xl">{title}</h1>{children && <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{children}</div>}</div>
 )
 export const Avatar = ({ name, className }: { name: string; className?: string }) => <span aria-hidden className={cn('grid size-10 shrink-0 place-items-center rounded-xl bg-well text-sm font-medium', className)}>{name[0]}</span>
 
@@ -146,15 +146,13 @@ export function Rupees({ value, onChange, label }: { value: string; onChange: (v
 }
 /** On or off, for picking several out of a few. */
 export const Toggle = ({ on, className, ...p }: ComponentProps<'button'> & { on: boolean }) => <button type="button" {...p} aria-pressed={on} className={cn('press h-10 rounded-xl px-4 text-sm font-medium', on ? 'bg-ink text-canvas' : 'bg-well hover:bg-well-2', className)} />
-export const Switch = ({ label, ...p }: Omit<ComponentProps<'input'>, 'type'> & { label: string }) => (
-  <label className="flex min-h-16 items-center gap-4 border-t border-line px-5 py-3"><span className="flex-1 font-medium">{label}</span>
-    <input {...p} type="checkbox" role="switch" className="relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-ink/30 transition-colors before:absolute before:top-1 before:left-1 before:size-5 before:rounded-full before:bg-canvas before:transition-transform checked:bg-ink checked:before:translate-x-5 disabled:opacity-60" /></label>
-)
+export const Toggled = ({ label, ...p }: Omit<ComponentProps<'input'>, 'type'> & { label?: string }) => <input {...p} aria-label={label} type="checkbox" role="switch" className="relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-ink/30 transition-colors before:absolute before:top-1 before:left-1 before:size-5 before:rounded-full before:bg-canvas before:transition-transform checked:bg-ink checked:before:translate-x-5 disabled:opacity-60" />
+export const Switch = ({ label, ...p }: Omit<ComponentProps<'input'>, 'type'> & { label: string }) => <label className="flex min-h-16 items-center gap-4 border-t border-line px-5 py-3"><span className="flex-1 font-medium">{label}</span><Toggled {...p} /></label>
 
 /** One choice out of a few. */
 export function Choice({ options, value, onChange, label, className }: { options: { id: string; name: string }[]; value: string; onChange: (v: string) => void; label: string; className?: string }) {
   return (
-    <div role="group" aria-label={label} className={cn('no-bar flex gap-1 overflow-x-auto rounded-xl bg-well p-1', className)}>
+    <div role="group" aria-label={label} className={cn('no-bar flex max-w-full gap-1 overflow-x-auto rounded-xl bg-well p-1', className)}>
       {options.map(o => <button key={o.id} type="button" aria-pressed={o.id === value} onClick={() => onChange(o.id)} className={cn('press h-10 flex-1 rounded-lg px-4 text-sm font-medium whitespace-nowrap text-ink-2 hover:text-ink', o.id === value && 'bg-canvas text-ink')}>{o.name}</button>)}
     </div>
   )

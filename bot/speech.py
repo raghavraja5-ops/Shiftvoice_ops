@@ -119,7 +119,7 @@ def english(text, about="Speaker: a restaurant worker. Listener: the manager.", 
     if not script(text):
         return text
     q = [{"role": "system", "content": f"You translate into natural, everyday English, line by line from a phone call about work shifts. {about} Keep every fact, name, amount and question, and add nothing. "
-          "Read the earlier lines to see what a short line is about: after pay is mentioned, 'when will it come' means the money. 'कल' about a coming shift is 'tomorrow'. Words for looking after a shift mean taking that shift. Said at the end of a call, 'வெச்சிடறேன்' or 'रखता हूँ' means 'I'll hang up now'. Your whole reply is the English of the last line only."},
+          "Read the earlier lines to see what a short line is about: after pay is mentioned, 'when will it come' means the money. 'कल' about a coming shift is 'tomorrow'. Words for looking after a shift mean taking that shift. 'கணக்கு', 'हिसाब', 'ಲೆಕ್ಕ' and 'లెక్క' are their pay record. " + ("Said at the end of a call, 'வெச்சிடறேன்' or 'रखता हूँ' means 'I'll hang up now'. " if re.search(r"வெச்சி|வச்சி|रखत", text) else "") + "Your whole reply is the English of the last line only."},
          {"role": "user", "content": ("Earlier lines:\n" + "\n".join(before) + "\n\nTranslate only this line:\n" if before else "") + text}]
     try:
         t = "".join(v for k, v in stream_chat(q, None, max_tokens=160, temperature=0) if k == "text").strip().strip('"')

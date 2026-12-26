@@ -26,6 +26,7 @@ def _default_db():
         return os.path.join(fallback, "shifts.db")
 
 
+URL = os.environ.get("BOT_PG") or (os.environ.get("DATABASE_URL_UNPOOLED") or os.environ.get("DATABASE_URL") or "" if os.environ.get("VERCEL") else "")  # Postgres, on hosts that keep no files
 PATH = os.environ.get("BOT_DB") or _default_db()
 LOCK = threading.RLock()
 
@@ -45,8 +46,12 @@ create table if not exists payruns(ws text, outlet text, month text, by text, at
 create table if not exists log(id integer primary key autoincrement, ws text, outlet text, person text, what text, allowed integer, at real);
 create table if not exists push(endpoint text primary key, ws text, person text, p256dh text, auth text, at real);
 create table if not exists asks(id text primary key, ws text, outlet text, person text, key text, value text, state text, by text, at real);
+create table if not exists accounts(name text primary key, person text unique, ws text, pin text, at real);
+create table if not exists tries(scope text primary key, n integer, until real);
+create table if not exists runs(id text primary key, ws text, outlet text, flow text, by text, at real, text text, own text);
 create table if not exists usage(day text, scope text, n real, primary key(day,scope));
 """
+ADDED = (("covers", "pick", "text"), ("covers", "asked_at", "real"), ("covers", "urged", "integer"), ("people", "own", "text"), ("people", "since", "text"), ("calls", "by", "text"), ("ws", "place", "text"), ("ws", "slug", "text"), ("ws", "about", "text"), ("calls", "run", "text"))  # after the first version
 
 
 def connect():
@@ -66,7 +71,7 @@ class DB:
     def __init__(self):
         self.c, self.later = connect(), []
         self.c.executescript(SCHEMA)
-        for table, k, t in (("covers", "pick", "text"), ("covers", "asked_at", "real"), ("covers", "urged", "integer"), ("people", "own", "text"), ("people", "since", "text"), ("calls", "by", "text"), ("ws", "place", "text")):  # added after the first version
+        for table, k, t in ADDED:
             if k not in {r["name"] for r in self.c.execute(f"pragma table_info({table})")}:
                 self.c.execute(f"alter table {table} add column {k} {t}")
 
@@ -106,7 +111,13 @@ class _Tx:
     def __enter__(self):
         LOCK.acquire()
         self.nested = self.c.in_transaction
-        if not self.nested:
+        if not self.nested and URL:
+            try:
+                self.c.begin()
+            except BaseException:
+                LOCK.release()
+                raise
+        elif not self.nested:
             self.c.execute("begin immediate")
 
     def __exit__(self, t, *_):
@@ -114,7 +125,8 @@ class _Tx:
         try:
             if not self.nested:
                 run, self.d.later = self.d.later, []
-                self.c.execute("rollback" if t else "commit")
+                how = "rollback" if t else "commit"
+                self.c.finish(how) if URL else self.c.execute(how)
         finally:
             LOCK.release()
         for f in run if not t else ():
@@ -128,7 +140,11 @@ def db():
     global _db
     with LOCK:
         if _db is None:
-            _db = DB()
+            if URL:
+                from . import pg
+                _db = pg.DB(URL, SCHEMA, ADDED, _Tx, LOCK)
+            else:
+                _db = DB()
         return _db
 
 
@@ -155,12 +171,18 @@ def _session_secret():
     global _SESSION_SECRET
     if _SESSION_SECRET:
         return _SESSION_SECRET
+    _SESSION_SECRET = _kept_secret()
+    pin = os.environ.get("BOT_PRIVATE_PIN")
+    if pin:  # a new PIN signs everyone out
+        _SESSION_SECRET = hmac.new(_SESSION_SECRET, pin.encode(), hashlib.sha256).digest()
+    return _SESSION_SECRET
+
+
+def _kept_secret():
     env = (os.environ.get("SESSION_SECRET") or "").strip()
     if env:
-        _SESSION_SECRET = env.encode("utf-8")
-        return _SESSION_SECRET
-    _SESSION_SECRET = _load_or_create_session_secret().encode("utf-8")
-    return _SESSION_SECRET
+        return env.encode("utf-8")
+    return _load_or_create_session_secret().encode("utf-8")
 
 
 def _load_or_create_session_secret():
@@ -224,7 +246,7 @@ def new_session(person):
 
 
 def who(token):
-    if not token:
+    if not token or (os.environ.get("BOT_PRIVATE_PIN") and not _read_session(token)):
         return None
     found = db().one("select p.* from sessions s join people p on p.id=s.person and p.ws=s.ws where s.token=? and p.active=1", hashed(token))
     if found:
@@ -235,7 +257,10 @@ def who(token):
     ws, key, place = payload.get("ws"), payload.get("key"), payload.get("place")
     if not ws or not key or place not in ("erode", "dhaba"):
         return None
-    if not db().one("select id from ws where id=?", ws):
+    if ws == f"sample-{place}":  # the shared sample: a fresh day has its sign-ins too
+        from .accounts import sample
+        sample(place)
+    elif not db().one("select id from ws where id=?", ws):
         from .engine import create_demo
         create_demo(place, ws=ws)
     person = db().one("select * from people where id=? and ws=? and active=1", f"{ws}.{key}", ws)
@@ -259,7 +284,7 @@ def spend(scope, n, cap):
         r = db().one("select n from usage where day=? and scope=?", day, scope)
         if (r["n"] if r else 0) + n > cap:
             return False
-        db().run("insert into usage(day,scope,n) values(?,?,?) on conflict(day,scope) do update set n=n+?", day, scope, n, n)
+        db().run("insert into usage(day,scope,n) values(?,?,?) on conflict(day,scope) do update set n=usage.n+?", day, scope, n, n)
         return True
 
 

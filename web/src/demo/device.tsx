@@ -2,6 +2,7 @@ import { BASE } from '@/lib/base'
 import { BatteryFullIcon, CellSignalFullIcon, WifiHighIcon } from '@phosphor-icons/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/format'
+import type { Role } from '@/lib/types'
 
 /** The real sizes of an iPhone and an iPad mini lying down, and the border drawn around each. */
 const KIND = {
@@ -11,7 +12,7 @@ const KIND = {
 const time = () => new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }).replace(/\s?[ap]m/i, '')
 
 /** One person's live screen, drawn as the device they'd hold. Without a frame it fills the space, as on a real phone. */
-export function Device({ kind, frame, who, label }: { kind: keyof typeof KIND; frame: boolean; who: string; label: string }) {
+export function Device({ kind, frame, who, role, label }: { kind: keyof typeof KIND; frame: boolean; who: string; role: Role; label: string }) {
   const k = KIND[kind], W = k.w + k.edge * 2, H = k.h + k.edge * 2, box = useRef<HTMLDivElement>(null), view = useRef<HTMLIFrameElement>(null), [scale, setScale] = useState(0), [now, setNow] = useState(time)
   useLayoutEffect(() => {
     if (!frame) return
@@ -23,7 +24,7 @@ export function Device({ kind, frame, who, label }: { kind: keyof typeof KIND; f
   // The page inside keeps clear of the drawn edges. Set from here so a call isn't cut when the window changes size.
   const dress = () => { const r = view.current?.contentDocument?.documentElement; if (r) { if (frame) r.dataset.frame = kind; else delete r.dataset.frame } }
   useEffect(dress, [frame, kind])
-  const [src] = useState(`${BASE}?as=${who}${frame ? `&frame=${kind}` : ''}`)
+  const [src] = useState(`${BASE}${role}?as=${who}${frame ? `&frame=${kind}` : ''}`)
   return (
     <div ref={box} className="relative grid size-full place-items-center overflow-hidden">
       <div style={frame ? { width: W, height: H, transform: `translate(-50%, -50%) scale(${scale})` } : undefined} className={cn(frame ? 'absolute top-1/2 left-1/2' : 'size-full', frame && !scale && 'invisible')}>

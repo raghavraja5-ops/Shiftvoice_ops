@@ -8,7 +8,7 @@ import json
 import re
 import time
 
-from . import access, engine, kitchen, speech
+from . import access, engine, flows, kitchen, speech
 from .config import HELLO, LANGS, NEED, OUTLETS, OWN_OUTLET, SPELT, STATIONS, STYLE
 from .engine import DAYS, Refuse, date, day_name, iso, when
 from .store import db, js
@@ -21,8 +21,7 @@ class Dry(Exception):
 SAYS = {"waiting": "not called yet", "ringing": "phone is ringing", "talking": "on the call now", "no": "said no", "no_answer": "didn't answer", "later": "asked to be called back", "skipped": "can't be asked", "yes": "said yes"}
 
 
-def rs(n):
-    return f"₹{n:,}"
+rs = engine.rs
 
 
 def station(s):
@@ -121,6 +120,8 @@ WRONG = re.compile(r"^\W*(no|not|sorry|wait|இல்ல|இல்லை|அய�
 OFFER = re.compile(r"manager|मैनेजर|மேனேஜ|ಮ್ಯಾನೇಜ|మేనేజ", re.I)
 # Someone new is joining the team.
 JOINING = re.compile(r"(बंद|आदमी|स्टाफ|लड़क|लोग|एम्प्लॉ|वर्कर|मास्टर|हेल्पर|person|employee)\S*.{0,25}(ऐड|एड|add|जोड़|रखना|भर्ती)|(टीम|team)\S*.{0,15}(ऐड|एड |add|जोड़)|(எம்ப்ளா|ஆளு?\b|ஆள்|ஒருத்த|பைய|ஸ்டாஃப்|மாஸ்டர்)\S*.{0,25}(ஆட்|ஆடு|add|சேர்|சேத்து|சேக்க)|(ಒಬ್ಬ|ಹುಡುಗ|ಸ್ಟಾಫ್|ಜನ)\S*.{0,25}(ಆಡ್|add|ಸೇರಿಸ|ತಗೋ)|(ఒకర|ఒకళ్ళ|మనిషి|అబ్బాయి|అమ్మాయి|స్టాఫ్|ఎంప్లా)\S*.{0,25}(యాడ్|add|చేర్చ|తీసుకో)|புது\s?(ஆள|பைய|பொண்ண|ஸ்டாஃப்|staff|person)|புதுசா\s?(ஒரு|ஆள)|ஆள\S*\s?சேர்|(ஒருத்தர|ஒருவர)\S*\s?சேர்|\b(add|hire)\b.*\b(person|staff|someone|guy|employee|cook|server|cashier|master|helper)\b|\bnew (person|staff|guy|employee|cook|server|cashier|helper|joinee)\b|(नया|नई|नए) (आदमी|लड़क|स्टाफ|बंदा)|ಹೊಸ (ಹುಡುಗ|ಸ್ಟಾಫ್|ಜನ|ಒಬ್ಬ)|కొత్త (అబ్బాయి|అమ్మాయి|స్టాఫ్|మనిషి|వ్యక్తి|వాళ్ళ)", re.I)
+KITCHEN = ("talk", "brief", "count")  # the calls that can hear about dishes and deliveries
+JOB = {"tell": "to pass on a message to the team", "count": "for the closing stock count", "brief": "with a summary for them"}
 NEWS = {"new": " It has just been added for them, so tell them it's new.", "changed": " It has just been changed, so tell them it's different from before."}
 
 
@@ -137,8 +138,10 @@ class Agent:
         self.other, self.ending_now = None, False  # another hearing of their last words, and whether they need nothing more
         self.last = None
         self.place = engine.place(person["ws"])
+        self.greeted = None  # that line and its English
         self.hello, self.opened = None, None  # the opening line, waiting to be said, and once it has been
-        self.by, self.sent = (None, False) if call["kind"] == "talk" else engine.asked_by(call)
+        self.by, self.sent = (None, False) if call["kind"] in access.PRIVATE else engine.asked_by(call)
+        self.run = call["run"] and db().one("select * from runs where id=?", call["run"])  # the job this call is a part of
 
     def names(self):
         """Everyone who may come up on this call, so their names are heard right."""
@@ -147,7 +150,7 @@ class Agent:
 
     def words(self):
         """The restaurant's own words, for the same reason."""
-        dishes = kitchen.brief(self.p["ws"], self.outs()[0])["dishes"] if self.call["kind"] == "talk" else []
+        dishes = kitchen.brief(self.p["ws"], self.outs()[0])["dishes"] if self.call["kind"] in KITCHEN else []
         return dishes + [self.place.name] + [STATIONS[k][0].lower() for k in self.place.stations] + [OUTLETS[o] for o in self.place.outlets]
 
     def spelt(self, x):
@@ -161,12 +164,12 @@ class Agent:
                f"You are talking to {p['name']}, " + (f"{engine.title(p).lower()} at the {OUTLETS[p['outlet']]} outlet." if p["outlet"] else "the OWNER of both outlets. There's nobody above them to ask.")]
         if self.lang != "en-IN":
             s = self.call["shift"] and db().one("select was from shifts where id=?", self.call["shift"])
-            who = [p] + (db().rows("select * from people where id=?", s["was"]) if s and s["was"] else []) + db().rows("select * from people where ws=? and active=1 and id!=? and " + ("role!='staff'" if p["role"] == "staff" else "1"), p["ws"], p["id"])
+            who = [p] + (db().rows("select * from people where id=?", s["was"]) if s and s["was"] else []) + db().rows("select * from people where ws=? and active=1 and id!=? and " + ("role!='staff'" if p["role"] == "staff" else "1=1"), p["ws"], p["id"])
             out.append(f"Write names like this: {self.place.name} = {self.place.own[self.lang]}, " + ", ".join(f"{x['name']} = {self.spelt(x)}" for x in who if self.spelt(x)) + "".join(f", {OUTLETS[o]} = {OWN_OUTLET[o][self.lang]}" for o in self.outs()) + ".")
         if self.by:
             who = f"{self.by['name']}, the {access.ROLES[self.by['role']].lower()},"
             out.append(f"Who this call is from: {self.place.name}. " + (f"{who} asked for this call." if self.sent else f"It goes out for {who} who looks after the shifts here. {self.by['name']} set it up to happen on its own, so don't say {self.by['name']} asked just now."))
-        return out + self.before() + (self.staff_facts() if p["role"] == "staff" else self.lead_facts()) + (self.kitchen_facts() if self.call["kind"] == "talk" else [])
+        return out + self.before() + (self.staff_facts() if p["role"] == "staff" else self.lead_facts()) + (self.kitchen_facts() if self.call["kind"] in KITCHEN else []) + self.run_facts()
 
     def kitchen_facts(self):
         """The board for each of their outlets. Money owed by a supplier is for managers and the owner."""
@@ -178,15 +181,26 @@ class Agent:
             out.append(f"Today's {b['supplier']} delivery at {OUTLETS[o]}, as counted so far (a new count from anyone replaces it): {b['received']} of {b['ordered']} crates came, {b['damaged']} damaged." + ((f" {rs(b['claim'])} to claim from them." if b["claim"] else " Nothing to claim.") if lead else ""))
         return out
 
+    def run_facts(self):
+        """What this call has to get done, when it's part of a bigger job."""
+        k = self.call["kind"]
+        if k == "tell":
+            own = flows.message(self.run, self.lang)
+            return [f"THE MESSAGE FROM {self.by['name'].upper()}: \"{self.run['text']}\"" + (f" In {LANGS[self.lang][0]}: \"{own}\"" if own != self.run["text"] else ""), "You know nothing about it beyond these words."]
+        if k == "count":
+            left = flows.uncounted(self.run)
+            return ["STILL TO COUNT, in this order: " + "; ".join(f"{x['name']} (in {x['unit']})" for x in left) + "." if left else "EVERYTHING IS COUNTED. Thank them and finish with count_done."]
+        return flows.facts(self.run, self.outs()) if k == "brief" else []
+
     def before(self):
         """Earlier calls with this same person, so a second call carries on from the first. Never what someone else said."""
         rows = db().rows("select * from calls where ws=? and person=? and id!=? and state in ('done','missed','declined') and at>? order by at desc limit 3", self.p["ws"], self.p["id"], self.call["id"], time.time() - 2 * 86400)
         out = []
         for c in reversed(rows):
             s, log = c["shift"] and db().one("select * from shifts where id=?", c["shift"]), js(c["log"], [])
-            about = f"about {station(s)} {day_name(s['day'])}" if s else "that they started"
+            about = f"about {station(s)} {day_name(s['day'])}" if s else JOB[c["kind"]] if c["kind"] in JOB else "that they started"
             ago = max(1, round((time.time() - c["at"]) / 60))
-            how = "they didn't pick up" if c["state"] == "missed" else "they declined it" if c["state"] == "declined" and not log else {"yes": "they said yes", "no": "they said no", "later": "they asked to be called back", "stopped": "it was no longer needed"}.get(c["outcome"], "nothing was decided" if s else "it ended normally")
+            how = "they didn't pick up" if c["state"] == "missed" else "they declined it" if c["state"] == "declined" and not log else {"yes": "they said yes", "no": "they said no", "later": "they asked to be called back", "stopped": "it was no longer needed"}.get(c["outcome"] if s else None, "nothing was decided" if s else "it ended normally")
             said = " / ".join(("You: " if x["who"] == "bot" else "Them: ") + x["text"][:160] for x in log[-4:])
             out.append(f"Earlier call with them, {f'{ago} minutes' if ago < 90 else f'{round(ago / 60)} hours'} ago, {about}: {how}." + (f" It was: {c['said']}." if c["said"] else "") + (f" Last words: {said}" if said else ""))
         return out
@@ -275,7 +289,8 @@ class Agent:
             out.append(f"Extra shifts taken at {OUTLETS[o]} in the last 30 days: " + (", ".join(f"{k} {v}" for k, v in sorted(took.items(), key=lambda x: -x[1])) or "none") + ".")
             out.append(f"Usual hours at {OUTLETS[o]}: " + "; ".join(f"{k} {when(h)}, at least {h['need']}" for k in NEED[o] for h in [engine.hours(ws, o, k)]) + ".")
             m = month(ws, o)
-            out.append(f"{OUTLETS[o]} in the last 30 days: {m['covered']} missing shifts covered, {m['empty'] or 'none'} left empty, {rs(m['extra'])} extra pay, {m['days']} days off given.")
+            if self.call["kind"] != "brief":  # a summary is about today and tomorrow
+                out.append(f"{OUTLETS[o]} in the last 30 days: {m['covered']} missing shifts covered, {m['empty'] or 'none'} left empty, {rs(m['extra'])} extra pay, {m['days']} days off given.")
         out.append("In charge: " + ", ".join(f"{x['name']} ({'owner' if x['role'] == 'owner' else 'manager at ' + OUTLETS[x['outlet']]})" for x in names.values() if x["role"] != "staff") + ".")
         if access.can(self.p, "calls.all") and (cs := db().rows("select person,max(at) at from calls where ws=? and kind='talk' and state='done' and person!=? and log!='[]' group by person order by at desc limit 6", ws, self.p["id"])):
             out.append("They can ask what anyone said on a call, and what_was_said reads it out. Calls the team started lately: " + ", ".join(f"{nm(c['person'])} {day_name(dt.datetime.fromtimestamp(c['at'], engine.IST).date().isoformat())}" for c in cs) + ".")
@@ -304,6 +319,14 @@ class Agent:
         elif kind == "late":
             s = engine.shift(p["ws"], self.call["shift"])
             job = f"{p['name']}'s {station(s)} shift started at {engine.hour(s['start'])} and they haven't checked in. You phoned to ask if they're on their way, kindly and without blame. Already at work: use arrived. On the way: use confirm_coming. Can't come: use cannot_come."
+        elif kind == "tell":
+            job = f"You phoned {p['name']} to pass on one message from {self.by['name']}. Say all of it in everyday words, with every time, place and number, then ask if it's clear. Once they've understood, use message_heard. If they ask something the message doesn't answer, or can't do what it says, use ask_manager for exactly that, then say you've passed it on and the answer will come in their app. Say nothing about the message that isn't in it."
+        elif kind == "count":
+            job = f"You phoned {p['name']} for the closing stock count at {OUTLETS[self.call['outlet']]}. Ask how much is left of the next one or two items on the list, save each answer with dish_count as soon as you hear it, then ask for the next. They may give several at once, or in any order. If they don't know one, skip it. When the list is done, or they say that's enough or they don't know the rest, use count_done straight away, without asking if they're sure."
+        elif kind == "brief" and self.run["flow"] == "morning":
+            job = f"This is the morning call to {p['name']}, who runs {OUTLETS[p['outlet']]}, before the day starts. Lead with what could go wrong TODAY: an empty shift, someone who isn't coming, a dish that's finished. Then what's waiting for them. Leave out whatever is fine, and say that everyone came rather than counting shifts. Offer to settle things one at a time, and do it with your tools."
+        elif kind == "brief":
+            job = f"This is the night call to {p['name']}, the owner. First how today went, in one sentence with its two or three figures that matter. Then the one thing that most needs them: an empty shift tomorrow, a decision, money to claim. Leave out whatever is fine, and say that everyone came rather than counting shifts. Offer to settle things one at a time, and do it with your tools."
         elif p["role"] == "staff":
             job = f"{p['name']} opened a call to you. They may want to know their shifts or their pay, say they can't come, ask for an advance, leave a message for the manager, or say that a dish is finished, how much is left, or what a supplier brought. Help with that."
         else:
@@ -339,11 +362,13 @@ class Agent:
         said = [m["content"].strip() for m in self.msgs if m["role"] == "assistant" and m.get("content")]
         last = self.lately("user")
         out = [f"Reply in {LANGS[self.lang][0]}" + ("." if self.lang == "en-IN" else f", in {LANGS[self.lang][1]} script.")]
-        if said and said[-1].endswith("?") and (last.strip().endswith("?") or len(said) > 1 and said[-2].endswith("?")) and not self.staged and not self.form and self.topic != "person" and self.turn and self.agreed != self.turn and not (self.msgs and self.msgs[-1]["role"] == "tool"):
+        if said and said[-1].endswith("?") and (last.strip().endswith("?") or len(said) > 1 and said[-2].endswith("?")) and not self.staged and not self.form and self.topic != "person" and self.call["kind"] != "count" and self.turn and self.agreed != self.turn and not (self.msgs and self.msgs[-1]["role"] == "tool"):
             out.append("They remember what you asked. This time only answer them and stop: no question, and don't bring up the shift again.")
         if self.p["role"] != "staff" and CHANGE.search(last) and self.msgs and self.msgs[-1]["role"] == "user" and not self.msgs[-1]["content"].startswith("["):
             out.append("They may have just asked for a change or given a detail. If so, call the tool for it now, with exactly what they said, before you say anything." + (" You're adding a new person: call add_person with any detail in their last words." if self.form else ""))
-        if STOCK.search(last) and self.call["kind"] == "talk" and self.msgs and self.msgs[-1]["role"] == "user" and not self.msgs[-1]["content"].startswith("["):
+        if self.call["kind"] == "count" and self.turn and self.msgs and self.msgs[-1]["role"] == "user" and not self.msgs[-1]["content"].startswith("["):
+            out.append("If their last words say how much is left of anything, call dish_count now, once for each item, before you say anything. Finished or nothing means left 0. If they say that's enough, or they don't know the rest, call count_done with cannot_go_on true.")
+        elif STOCK.search(last) and self.call["kind"] in KITCHEN and self.msgs and self.msgs[-1]["role"] == "user" and not self.msgs[-1]["content"].startswith("["):
             if re.search(r"\d", last) and CRATES.search(last) and not last.rstrip().endswith("?"):
                 out.append("They've counted the delivery themselves. Call delivery_count now with their numbers. Theirs replace the count in the facts, so don't question the difference.")
             else:
@@ -356,7 +381,7 @@ class Agent:
             out.append("They're being friendly, not asking about work. Say all is well here and ask them the same back, warmly, in a few words. Don't mention the manager, food you've had, or what you can't do.")
         if self.p["role"] == "staff" and any(OFFER.search(x) and x.rstrip().endswith("?") for x in said):
             out.append("You've already offered to ask the manager. Don't offer it again. Answer what they just said by itself.")
-        if self.turn and not self.done and not self.ending_now and self.call["kind"] == "talk":
+        if self.turn and not self.done and not self.ending_now and self.call["kind"] in access.PRIVATE:
             out.append("They haven't said they're finished, so don't say goodbye.")
         out.append("Talking changes nothing. If they asked for a change, use the tool for it, or say plainly that you can't do it.")
         if said:
@@ -371,11 +396,20 @@ class Agent:
             return "They tapped a button to change the limits by voice. Ask what they'd like to change. One short sentence, nothing else."
         if self.topic == "kitchen":
             return "They tapped a button to say what's finished in the kitchen. Ask which dish, and how much is left. One short sentence, nothing else."
+        if self.topic == "tell":
+            return "They tapped a button to tell the whole team something. Ask what everyone should be told. One short sentence, nothing else."
         if self.topic == "delivery":
             return "They tapped a button to say what the supplier brought. Ask how many crates came and how many were damaged. One short sentence, nothing else."
+        if k == "brief":
+            self.hello = re.split(r"(?<=[.।])\s", HELLO[self.lang][0].format(who=(self.spelt(p) if self.lang != "en-IN" else None) or p["name"], by="", place=self.place.own.get(self.lang, self.place.name)))[0]
+            return f"They've just picked up, and you've said: \"{self.hello}\" Carry on from there, without greeting them or saying who you are again. " + ("Give the morning call" if self.run["flow"] == "morning" else "Give tonight's summary") + " in at most three short sentences, only what matters. End with one question: whether to settle the first thing now. If nothing needs them, say the day is in order and ask if they need anything."
         if k != "talk":
             own = lambda x: (self.spelt(x) if self.lang != "en-IN" else None) or x["name"]  # noqa: E731
             hello = HELLO[self.lang][0 if self.sent else 1].format(who=own(p), by=own(self.by), place=self.place.own.get(self.lang, self.place.name))
+            if self.run:
+                self.hello = hello
+                first = " and ".join(x["name"] for x in flows.uncounted(self.run)[:2]) if k == "count" else ""
+                return f"They've just picked up, and you've said: \"{hello}\" Carry on from there, without greeting them or saying who you are again. " + (f"Don't name {self.by['name'] if self.by else 'anyone'} again. Say this is the closing stock count and ask how much {first} is left. One or two short sentences." if k == "count" else "Now give them the whole message in everyday words, then ask if it's clear. Two or three short sentences.")
             s = engine.shift(p["ws"], self.call["shift"])
             was = k == "cover" and s["was"] and db().one("select name from people where id=?", s["was"])
             ask = {"cover": (f"{was['name']} can't come {day_name(s['day'])}" if was else f"there's nobody yet {day_name(s['day'])}") + f" for the {station(s)} shift, and ask if they can take it. Don't mention money yet",
@@ -411,7 +445,7 @@ class Agent:
         """"Anything else?" "No, thanks." The call ends there, instead of finding something more to say."""
         w = [x for x in speech.words(text) if x]
         thanks = any(x in THANKS for x in w)
-        if self.staged or self.form or not self.turn or not 0 < len(w) <= 6 or "?" in text or not all(x in NOTHING or thanks and x in YES for x in w) or not (MORE.search(self.lately("assistant")) or thanks and (self.done or self.call["kind"] == "talk")):
+        if self.staged or self.form or not self.turn or not 0 < len(w) <= 6 or "?" in text or not all(x in NOTHING or thanks and x in YES for x in w) or not (MORE.search(self.lately("assistant")) or thanks and (self.done or self.call["kind"] in access.PRIVATE)):
             return
         self.ending_now = True
         self.note("They need nothing else. Say goodbye in one short sentence, without any news, question or reminder")
@@ -470,7 +504,7 @@ class Agent:
     def left(self):
         """The call is over. What they clearly said counts, even if the model forgot to use its tool for it."""
         k = self.call["kind"]
-        if k == "talk" and self.done:
+        if k in ("talk", "brief", "count") and self.done:
             db().run("update calls set said=? where id=?", ". ".join(x[0].upper() + x[1:] for x in self.done)[:400], self.call["id"])
         if any(json.loads(i)[0] == "take" for i in self.staged):
             return  # They'd said yes and the line dropped before they confirmed the details. That isn't a no.
@@ -491,6 +525,13 @@ class Agent:
         return self.label(f"{self.script()}\n\nThis call asked them to take an extra shift. How did it end?\nMONEY = they refused after asking for more pay, or because the pay was too low\nNO = they clearly refused for any other reason, or gave none\nLATER = they asked to be called back or want to think\nUNCLEAR = anything else")
 
     def outcome(self, k):
+        if self.run:
+            got = "yes" if k == "brief" or self.done else None
+            if k == "tell" and not got:
+                got = "yes" if self.label(f"{self.script()}\n\nThis call passed on a message. Did the staff member hear it and take it in?\nYES = they answered it in a way that shows they heard it\nNO = they hung up, didn't follow, or it was never said") == "YES" else None
+            if got:
+                db().run("update calls set outcome=? where id=?", got, self.call["id"])
+            return
         if k == "cover":
             got = self.ending()
             if got in ("NO", "MONEY"):
@@ -538,6 +579,9 @@ class Agent:
         tools, empty, acted, fix, strayed = self.tools() if self.turn else [], 0, False, "", False
         if self.hello:  # where it's from and who asked is never left to chance
             hello, self.hello = self.hello, None
+            i, en = 0 if self.sent else 1, HELLO["en-IN"]
+            line = (en[i] if self.by else en[0].split(". ")[0] + ".").format(who=self.p["name"], by=self.by["name"] if self.by else "", place=self.place.name)
+            self.greeted = hello, line
             self._add(hello)
             self.opened = self.last
             yield "text", hello + " "
@@ -852,7 +896,11 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
                   fn("call_later", "They're busy or want to think. Rings them again in a while.", minutes={"type": "integer", "description": "In how many minutes, 10 if they don't say"})]
         if role == "staff" and k == "cover" and self.took():
             t.append(fn("cannot_come", "They changed their mind and can't take it after all. Someone else will be found.", day=DAY, reason=WHY))
-        if role == "staff" and k != "cover":
+        if k == "tell":
+            t.append(fn("message_heard", "They've heard the message and it's clear to them."))
+        if k == "count":
+            t.append(fn("count_done", "The stock count is finished, or they can't go on with it.", cannot_go_on=opt({"type": "boolean", "description": "true only if they said they can't count the rest now"})))
+        if role == "staff" and k not in ("cover", "tell", "count"):
             t += [fn("confirm_coming", "They say they are coming for their own shift.", day=DAY), fn("cannot_come", "They say they can't come for their own shift. Someone else will be found.", day=DAY, reason=WHY)]
         if role == "staff" and k == "late":
             t.append(fn("arrived", "They're already at work and only forgot to check in."))
@@ -878,7 +926,9 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
                   fn("answer_advance", "Approve or refuse a waiting advance.", name=WHO, approve={"type": "boolean"}),
                   fn("give_advance", "Record an advance given to someone.", name=WHO, rupees=RUPEES),
                   fn("answer_question", "Reply to a question someone on the team asked.", name=WHO, reply={"type": "string"}),
-                  fn("check_team", "Phone everyone who hasn't confirmed for tomorrow.")]
+                  fn("check_team", "Phone everyone who hasn't confirmed for tomorrow."),
+                  fn("tell_team", "Phone everyone on the team and tell them one message, each in their own language. Use it for anything the whole team or outlet should know: an earlier start, a holiday, a big order.", message={"type": "string", "description": "Exactly what they want said, in clear English, as a message to the staff"}, **({"outlet": opt({**WHERE, "description": "Leave out for everyone"})} if role == "owner" and len(self.outs()) > 1 else {})),
+                  fn("start_stock_count", "Phone the kitchen now and ask what's left of each item.", **({"outlet": opt(WHERE)} if role == "owner" and len(self.outs()) > 1 else {}))]
             own = role == "owner"
             to = "" if own else " This only sends the request to the owner."
             t += [fn("add_person", "Add someone to the team. Call it each time with only the details they have actually said. It keeps them and tells you what's still missing.",
@@ -889,9 +939,11 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
                   fn("change_days_off", "Allow or forbid one weekday as the day off someone gets in exchange for an extra shift." + to, day={"type": "string", "enum": DAYS}, can_take_off={"type": "boolean"}),
                   fn("change_calling", "auto: start calling as soon as someone can't come. quiet: no calls from 10 pm to 7 am." + to, setting={"type": "string", "enum": ["auto", "quiet"]}, on={"type": "boolean"}),
                   fn("change_station", "Change a station's hours from now on, every day (இனிமே, எப்பவும், from now on), or the fewest people it needs a day. Use it when they name a station and no person." + to, station=WHAT, **({"outlet": opt(WHERE)} if own else {}), start=opt(CLOCK), end=opt(CLOCK), people=opt(COUNT))]
+            if own:
+                t.append(fn("change_regular_call", "Turn a daily call on or off, or change its time. morning: the call to each manager. close: the closing stock count. night: this owner's own summary.", which={"type": "string", "enum": list(flows.REGULAR)}, on=opt({"type": "boolean"}), time=opt(CLOCK)))
             if own and db().one("select 1 from asks where ws=? and state='pending'", self.p["ws"]):
                 t.append(fn("answer_limit_request", "Agree to or refuse what a manager asked to change.", name=WHO, agree={"type": "boolean"}))
-        if k == "talk":
+        if k in KITCHEN:
             at = {"outlet": opt(WHERE)} if len(self.outs()) > 1 else {}
             t += [fn("dish_count", "Someone says a dish or ingredient is finished, or how much of it is left. Use the exact one they named: 'mutton' alone is the raw meat, not the biryani. Saves it at once, and the order message to the supplier is written by itself.", dish={"type": "string", "enum": kitchen.brief(self.p["ws"], self.outs()[0])["dishes"]}, left=opt({"type": "number", "description": "How much is left now. 0 when it's finished. Leave out if they didn't say"}),
                      undo=opt({"type": "boolean", "description": "true if the last count for this dish was a mistake: puts the earlier one back"}), **at),
@@ -1005,13 +1057,13 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         if not c:
             raise Refuse(f"There's no call with {x['name']} that you can read.")
         s = c["shift"] and db().one("select * from shifts where id=?", c["shift"])
-        return {"when": (f"{m} minutes ago" if (m := max(1, round((time.time() - c["at"]) / 60))) < 90 else day_name(dt.datetime.fromtimestamp(c["at"], engine.IST).date().isoformat())), "about": f"{station(s)} {day_name(s['day'])}" if s else f"a call {x['name']} started", "what_was_said": [("caller: " if y["who"] == "bot" else f"{x['name']}: ") + (y.get("en") or y["text"])[:200] for y in js(c["log"], [])[-12:]],
+        return {"when": (f"{m} minutes ago" if (m := max(1, round((time.time() - c["at"]) / 60))) < 90 else day_name(dt.datetime.fromtimestamp(c["at"], engine.IST).date().isoformat())), "about": f"{station(s)} {day_name(s['day'])}" if s else JOB.get(c["kind"]) or f"a call {x['name']} started", "what_was_said": [("caller: " if y["who"] == "bot" else f"{x['name']}: ") + (y.get("en") or y["text"])[:200] for y in js(c["log"], [])[-12:]],
                 "next": "Tell them the gist in one or two short sentences."}
 
     def do_dish_count(self, dish="", left=None, undo=False, outlet=None):
         if left is None and not undo:
             return {"saved": False, "next": f"Ask how much {dish} is left, or if it's finished."}
-        o = outlet if outlet in self.outs() else self.outs()[0]
+        o = self.call["outlet"] if self.call["kind"] == "count" else outlet if outlet in self.outs() else self.outs()[0]
         back = None
         if self.counted and self.counted[0] != dish and self.counted[1:] == (o, self.turn - 1) and WRONG.search(self.lately("user")):
             back = kitchen.count(self.p, o, self.counted[0], undo=True)  # they've corrected which dish it was
@@ -1019,6 +1071,9 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         x = kitchen.count(self.p, o, dish, left, undo)
         self.counted, self.stocked = (dish, o, self.turn), self.turn
         self.done.append(f"{x['name']}: {x['now']}")
+        if self.call["kind"] == "count":
+            left = [y["name"] for y in flows.uncounted(self.run)]
+            return {"saved": True, "dish": x["name"], "now": x["now"], "next": f"Say you've got it in two or three words, then ask for {' and '.join(left[:2])}." if left else "That was the last one. Use count_done now.", "card": {"title": x["name"], "detail": x["now"][0].upper() + x["now"][1:], "state": "saved"}}
         return {"saved": True, "dish": x["name"], "now": x["now"], "outlet": OUTLETS[o], **({"put_back": f"{back['name']}, {back['now']}"} if back else {}), "next": "Say the dish and what you saved, in a few words." + (" An order message to the supplier is written but NOT sent. Tell them they can send it from the Kitchen page." if x["status"] != "ok" and self.p["role"] != "staff" else " If they asked about the order: nothing has been sent, the manager sends it. If they didn't ask, leave orders out."),
                 "card": {"title": x["name"], "detail": x["now"][0].upper() + x["now"][1:], "state": "saved"}}
 
@@ -1176,6 +1231,47 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         n = engine.start_check(self.p, self.p["ws"], self.p["outlet"])
         self.done.append(f"calling people about tomorrow: {n}")
         return {"people_being_called": n} if n else {"note": "Everyone has already confirmed for tomorrow."}
+
+    # ---------- calls that do a whole job ----------
+
+    def do_message_heard(self):
+        db().run("update calls set outcome='yes' where id=?", self.call["id"])
+        self.done.append("they've heard the message")
+        return {"saved": True, "next": "Thank them in a few words and hang up."}
+
+    def do_count_done(self, cannot_go_on=False):
+        left = [x["name"] for x in flows.uncounted(self.run)]
+        if left and not cannot_go_on and not self.done:
+            raise Refuse(f"Nothing has been counted yet. Ask for {left[0]}.")
+        db().run("update calls set outcome=? where id=?", "yes" if self.done else None, self.call["id"])
+        return {"saved": True, "next": ("Thank them" + (f", and say {', '.join(left[:3])} can be counted from the app" if left else ", the count is complete") + ", then hang up.")}
+
+    def do_tell_team(self, message="", outlet=None):
+        o = self.p["outlet"] or (outlet if outlet in self.outs() else None)
+        access.need(self.p, "flows.run", o)
+        message, n = flows.plain(" ".join(str(message or "").split())[:300]), len(flows.team(self.p["ws"], o))
+        if len(message) < 4:
+            raise Refuse("Ask what the team should be told.")
+
+        def run():
+            if not db().c.in_transaction:  # while it's only being checked, nobody is called and nothing is translated
+                flows.tell(self.p, message, o)
+        return self.twice(["tell", message, o], f"call {n} people" + (f" at {OUTLETS[o]}" if o else "") + f" now and tell each of them: \"{message}\"", run, {"title": f"Call {n} people", "detail": message}, saved=f"{n} people are being called now with the message: {message}", then="Say their phones are ringing now, not that they've been told. Who got it shows on the Workflows page.")
+
+    def do_start_stock_count(self, outlet=None):
+        names = flows.start(self.p["ws"], "close", self.p, self.p["outlet"] or (outlet if outlet in self.outs() else None))
+        self.done.append(f"calling {', '.join(names)} for a stock count")
+        return {"calling": names, "next": "Say who is being called. The counts show up on the Kitchen page as they come in."}
+
+    def do_change_regular_call(self, which="", on=None, time=None):
+        at = self.clock(time)
+        if on is None and at is None:
+            raise Refuse("Ask whether to turn it on or off, or what time.")
+        name = flows.REGULAR[which]["name"].lower()
+        now = flows.settings(self.p["ws"])[which]
+        on = now["on"] if on is None and at is None else True if on is None else on
+        say = f"the {name} goes out every day at {engine.hour(at if at is not None else now['at'])}" if on else f"no more {name}"
+        return self.twice(["regular", which, on, at], say, lambda: flows.change(self.p, which, on, at), {"title": flows.REGULAR[which]["name"], "detail": say[0].upper() + say[1:]})
 
     # ---------- limits: the owner changes them, a manager asks for it ----------
 

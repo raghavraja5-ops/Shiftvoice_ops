@@ -1,6 +1,6 @@
 # ShiftVoice OS
 
-**Live Demo: [https://shiftvoice-os.apps.grok.bot](https://shiftvoice-os.apps.grok.bot)**
+**Live Demo: [https://shiftvoice-os.vercel.app/](https://shiftvoice-os.vercel.app/)**
 
 **Demo Video (90s):** [Watch the 90-second Domino Demo (MP4)](https://github.com/raghavraja5-ops/Shiftvoice_ops/releases/download/v0.2-demo/shiftvoice-domino-demo-90s.mp4) · [X demo post](https://x.com/raghav_raja_/status/2136412587856474204)
 
@@ -16,6 +16,10 @@ ShiftVoice OS is one multi-outlet voice platform. The sample outlets are **Erode
 | --- | --- |
 | `/` | Redirects to `/shift-cover`, the unified Shift Cover, Kitchen, Deliveries, and Handover console |
 | `/shift-cover` | Unified light-mode console for the sample restaurants |
+| `/shift-cover/judges` | Sample sign-ins for the two hosted restaurants |
+| `/shift-cover/owner` | Owner sign-in and desk |
+| `/shift-cover/manager` | Manager sign-in and desk |
+| `/shift-cover/staff` | Staff sign-in and phone |
 | `/console` | Full multi-outlet ops board |
 
 ## 8 Live Sarvam AI Products
@@ -62,7 +66,7 @@ English (`en-IN`) is also supported.
 | `od-IN` | Odia | Odia |
 | `en-IN` | English | Latin |
 
-Language catalog: [`GET /api/languages`](https://shiftvoice-os.apps.grok.bot/api/languages)
+Language catalog: [`GET /api/languages`](https://shiftvoice-os.vercel.app/api/languages)
 
 ## Verified live metrics
 
@@ -70,7 +74,7 @@ Language catalog: [`GET /api/languages`](https://shiftvoice-os.apps.grok.bot/api
 | --- | --- |
 | Streaming TTFA | First sentence streams as soon as it is ready. A cached language-matched acknowledgement starts the live turn without an extra Bulbul call. |
 | Guardrail violations | `0` |
-| Pytest | `191/191` passing |
+| Pytest | `219/219` passing |
 | Live Telegram webhook | `@shiftvoice_ops_bot` |
 
 ## The 90-second domino
@@ -128,7 +132,7 @@ Required and optional environment variables:
 
 Without `SARVAM_API_KEY`, Live Sarvam Mode still uses fixture and typed demo notes after the passcode unlock. Interactive Sandbox Mode works with no passcode and records ₹0.00.
 
-Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an accidental leading `bot` prefix. Only allowlisted chat IDs can update the board. On the published app, startup registers `https://shiftvoice-os.apps.grok.bot/api/telegram/webhook`.
+Telegram stays optional. `TELEGRAM_BOT_TOKEN` is stripped of whitespace and an accidental leading `bot` prefix. Only allowlisted chat IDs can update the board. On the published app, startup registers `https://shiftvoice-os.vercel.app/api/telegram/webhook`.
 
 ## Shared state
 

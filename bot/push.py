@@ -10,7 +10,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from . import store
+from . import pg, store
 from .config import STATIONS
 from .store import db
 
@@ -68,17 +68,19 @@ def call(cid):
 
 
 def _call(cid):
+    from . import flows
     from .engine import place
     c = db().one("select * from calls where id=?", cid)
     p = c and db().one("select * from people where id=? and active=1", c["person"])
-    s = p and db().one("select * from shifts where id=?", c["shift"])
-    if not s:
+    s = p and c["shift"] and db().one("select * from shifts where id=?", c["shift"])
+    run = p and c["run"] and db().one("select * from runs where id=?", c["run"])
+    if not s and not run:
         return
     what = "ring" if c["state"] == "ringing" else "missed" if c["state"] == "missed" else "gone" if c["outcome"] == "stopped" else None
     if what:
         if what == "ring":
             _rung[cid] = time.time()
-        _put((p["id"], {"title": SAY[p["lang"]][what].format(place=place(c["ws"]).own.get(p["lang"], place(c["ws"]).name)), "body": _about(s, p["lang"]), "tag": cid, "ring": what == "ring", "quiet": what == "gone"}))
+        _put((p["id"], {"title": SAY[p["lang"]][what].format(place=place(c["ws"]).own.get(p["lang"], place(c["ws"]).name)), "body": _about(s, p["lang"]) if s else flows.message(run, p["lang"]) if run["flow"] == "tell" else "", "tag": cid, "ring": what == "ring", "quiet": what == "gone"}))
 
 
 def again():
@@ -99,12 +101,19 @@ def keys():
     from py_vapid import Vapid
     f = os.path.join(os.path.dirname(os.path.abspath(store.PATH)), "push.pem")
     with _one:  # several senders may want it at the same moment the first time
-        if not os.path.exists(f):
+        if store.URL:
+            def new():
+                x = Vapid()
+                x.generate_keys()
+                return x.private_pem().decode()
+            v = Vapid.from_pem(pg.keep(db(), "push", new).encode())
+        elif not os.path.exists(f):
             v = Vapid()
             v.generate_keys()
             with open(os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as h:
                 h.write(v.private_pem())
-        v = Vapid.from_file(f)
+        if not store.URL:
+            v = Vapid.from_file(f)
     pub = v.public_key.public_bytes(ser.Encoding.X962, ser.PublicFormat.UncompressedPoint)
     return v, base64.urlsafe_b64encode(pub).rstrip(b"=").decode()
 
@@ -144,6 +153,13 @@ def send(pid, msg):
             print("push", type(e).__name__, flush=True)
 
 
+def flush(seconds=4):
+    """A hosted copy may stop the moment it has answered, so what it's sending goes first."""
+    end = time.time() + seconds
+    while _q.unfinished_tasks and time.time() < end:
+        time.sleep(0.02)
+
+
 def start():
     def work():
         while True:
@@ -152,6 +168,8 @@ def start():
                 send(pid, msg)
             except Exception as e:
                 print("push", type(e).__name__, flush=True)
+            finally:
+                _q.task_done()
     if not _started.is_set():
         _started.set()
         for _ in range(3):

@@ -19,7 +19,7 @@ export class Session {
   }
   pick = (outlet: string) => { this.outlet = outlet; return this.live.load(true) }
   week = (from: string) => { this.from = from; return this.live.load(true) }
-  act = async (kind: string, body: object = {}) => { const r = await api<{ n?: number; means?: string }>('do', { outlet: this.outlet, ...body, kind }, { token: this.token }); await this.live.load(true); return r! }
+  act = async (kind: string, body: object = {}) => { const r = await api<{ n?: number; means?: string; names?: string[] }>('do', { outlet: this.outlet, ...body, kind }, { token: this.token }); await this.live.load(true); return r! }
   post = async <T,>(path: string, body: object | FormData, wait?: number) => { const r = await api<T>(path, body, { token: this.token, wait }); await this.live.load(true); return r! }
   get = async <T,>(path: string) => (await api<T>(path, undefined, { token: this.token }))!
 }
@@ -38,5 +38,5 @@ export const demo = {
   open: (place: Place) => saved.set(AT, place),
   save: (d: Demo) => saved.set(KEY, { ...all(), [d.place]: d }),
   clear: () => saved.set(KEY, { ...all(), [at()]: undefined }),
-  async start(place: Place = at()): Promise<Demo> { const d = (await api<Demo>('demo', { place }))!; saved.set(AT, place); saved.set(KEY, { ...all(), [place]: d }); return d },
+  async start(place: Place = at(), pin?: string): Promise<Demo> { const d = (await api<Demo>('demo', { place, pin, key: saved.get<string>('sv.judge') }))!; saved.set(AT, place); saved.set(KEY, { ...all(), [place]: d }); return d },
 }

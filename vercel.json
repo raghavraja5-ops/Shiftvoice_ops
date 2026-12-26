@@ -1,8 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "flask",
+  "regions": ["sin1"],
   "functions": {
-    "app.py": {
-      "maxDuration": 60
+    "bot/hosted.py": {
+      "maxDuration": 300
     }
   }
 }

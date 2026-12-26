@@ -116,6 +116,10 @@ def title(p):
     return STATIONS[known[0]][3] if p["role"] == "staff" and known else access.ROLES[p["role"]]
 
 
+def rs(n):
+    return f"₹{n:,}"
+
+
 def log(ws, outlet, p, what, ok=True):
     db().put("log", ws=ws, outlet=outlet, person=p["name"] if p else "ShiftVoice", what=what, allowed=int(ok), at=time.time())
 
@@ -791,7 +795,9 @@ def end(cid, state="done"):
         db().run("update calls set state=?, ended=? where id=?", state, time.time(), cid)
         if c["kind"] == "talk" and len(js(c["log"], [])) < 2:
             db().run("delete from calls where id=?", cid)
-        if c["cover"]:
+        if c["run"]:
+            flows.ended(c, state)
+        elif c["cover"]:
             if c["outcome"] is None:
                 _mark(c["cover"], c["person"], "no" if state == "declined" else "no_answer", {"declined": "Declined the call", "missed": "No answer"}.get(state, "Hung up without deciding"), next=time.time() + AGAIN)
             ring_next(c["cover"])
@@ -1142,7 +1148,7 @@ def tick(ws):
             for s in shifts(ws, iso(), iso(1)):
                 if s["state"] == "open" and ends(s) > n and not db().one("select 1 from covers where shift=? and state in ('calling','manager')", s["id"]):
                     find_cover(None, ws, s["id"], ring=r["auto"])
-    for c in db().rows("select * from calls where ws=? and state='queued' and at<=? order by at", ws, t):
+    for c in db().rows("select * from calls where ws=? and run is null and state='queued' and at<=? order by at", ws, t):
         s = db().one("select * from shifts where id=?", c["shift"])
         if not s or s["person"] != c["person"] or s["state"] not in ("planned", "confirmed") or ends(s) < n:
             db().run("delete from calls where id=?", c["id"])
@@ -1150,6 +1156,7 @@ def tick(ws):
             db().run("update calls set state='ringing', at=? where id=?", t, c["id"])
             push.call(c["id"])
             bump(ws)
+    flows.tick(ws, w["created"])
     for c in db().rows("select * from covers where ws=? and state in ('calling','manager')", ws):
         s = shift(ws, c["shift"])
         if ends(s) < n:
@@ -1227,3 +1234,6 @@ def leave_team(ws, pid):
     db().run("delete from push where person=?", pid)
     for c in db().rows("select id from calls where person=? and state='ringing'", pid):
         end(c["id"], "declined")
+
+
+from . import flows  # noqa: E402  the calls that do a whole job are built on everything above

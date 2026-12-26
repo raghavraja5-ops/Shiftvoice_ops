@@ -306,7 +306,7 @@ def sandbox_js():
 
 
 SHIFT_COVER_STATIC = os.path.join(HERE, "bot", "static")
-SHIFT_COVER_PAGES = {"demo", "intro", "schedule", "pay", "calls", "team", "limits"}
+SHIFT_COVER_PAGES = {"owner", "manager", "staff", "sign-in", "judges", "start", "demo", "intro", "schedule", "kitchen", "deliveries", "handover", "workflows", "pay", "calls", "team", "limits"}
 
 
 def _shift_cover_file(name):
