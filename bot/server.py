@@ -9,7 +9,7 @@ import time
 import simple_websocket
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from . import access, accounts, engine, flows, kitchen, pg, push, speech, store, view
+from . import access, accounts, engine, flows, kitchen, pg, push, speech, store, studio, view
 from .config import LANGS, OUTLETS, PLACES, SPELT
 from .live import Live
 from .store import bump, db, hashed, new_session, spend, who
@@ -59,7 +59,7 @@ def _passcode_for_paid_voice():
 
 app.json.sort_keys = False
 app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
-CAPS = {"day": int(os.environ.get("BOT_CAP_DAY", 400)), "ws": int(os.environ.get("BOT_CAP_WS", 60)), "shared": int(os.environ.get("BOT_CAP_SHARED", 250)), "ip": int(os.environ.get("BOT_CAP_IP", 60)), "slips": int(os.environ.get("BOT_CAP_SLIPS", 80))}
+CAPS = {"day": int(os.environ.get("BOT_CAP_DAY", 400)), "ws": int(os.environ.get("BOT_CAP_WS", 60)), "shared": int(os.environ.get("BOT_CAP_SHARED", 250)), "ip": int(os.environ.get("BOT_CAP_IP", 60)), "slips": int(os.environ.get("BOT_CAP_SLIPS", 80)), "studio": int(os.environ.get("BOT_CAP_STUDIO", 60))}
 SLIP, SLIPS = 8 << 20, {"image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG", "application/pdf": b"%PDF"}
 LINES = {}  # person: the call they're on
 
@@ -337,6 +337,12 @@ def do():
         return jsonify(n=flows.tell(p, d.get("text"), d.get("to")))
     elif kind == "heard":
         flows.heard(p, i)
+    elif kind == "send_brief":
+        return jsonify(n=studio.send(p, i, d.get("who")))
+    elif kind == "drop_brief":
+        studio.remove(p, i)
+    elif kind == "learned":
+        studio.learned(p, i, d.get("how"))
     else:
         raise Bad("I don't know that button.")
     return jsonify(ok=True)
@@ -510,6 +516,50 @@ def handover_note():
     return jsonify(kitchen.handover(p, o, f.read(), kind))
 
 
+# ---------- Content Studio ----------
+
+def studio_credit(p):
+    """One credit is one brief written in every language, one recording made, or one spoken note written down. Listening again is free."""
+    def pay():
+        if not _ops_unlocked():
+            raise Bad(LOCKED, 401)
+        if not spend("studio:" + p["ws"], 1, max(1, CAPS["studio"] * 2 // 3)) or not spend("studio", 1, CAPS["studio"]):
+            raise Bad("Content Studio has used its credits for today. Everything already recorded still plays.", 429)
+    return pay
+
+
+@app.get("/api/studio")
+def studio_all():
+    p = me()
+    access.need(p, "studio.make")
+    return jsonify(briefs=studio.look(p))
+
+
+@app.post("/api/studio/<what>")
+def studio_make(what):
+    p = me()
+    pay = studio_credit(p)
+    if what == "clip":  # staff play what they were sent
+        d = body()
+        return Response(studio.clip(p, d.get("id"), d.get("lang") or p["lang"], pay), mimetype="audio/mpeg")
+    access.need(p, "studio.make")
+    if what == "write":
+        return jsonify(studio.write(p, body(), pay))
+    if what == "edit":
+        d = body()
+        return jsonify(studio.edit(p, d.get("id"), d.get("lang"), d.get("title"), d.get("lines"), pay))
+    if what != "say":
+        raise Bad("Not found.", 404)
+    request.max_content_length = SLIP
+    f = request.files.get("audio")
+    kind = (f.mimetype if f else "").split(";")[0].replace("video/", "audio/")
+    if kind not in kitchen.AUDIO:
+        raise Bad("Send a recording.")
+    if not speech.ready():
+        raise Bad("Voice isn't connected on this server.")
+    return jsonify(text=studio.hear(f.read(), kind, pay))
+
+
 def whole(x):
     try:
         return None if x is None else float(x)
@@ -622,7 +672,7 @@ def squeeze(p, r):
     r.headers["Content-Encoding"] = "gzip"
 
 
-PAGES = ("owner", "manager", "staff", "sign-in", "judges", "start", "demo", "intro", "schedule", "kitchen", "deliveries", "handover", "workflows", "pay", "calls", "team", "limits")
+PAGES = ("owner", "manager", "staff", "sign-in", "judges", "start", "demo", "intro", "schedule", "kitchen", "deliveries", "handover", "workflows", "studio", "pay", "calls", "team", "limits")
 
 
 @app.get("/")

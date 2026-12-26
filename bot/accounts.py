@@ -20,7 +20,7 @@ PIN = (os.environ.get("BOT_PRIVATE_PIN") or secrets.token_hex(8)) if PRIVATE els
 STALE = 3 * 3600  # seconds a shared sample is left alone before the next person gets a fresh day
 WINDOW = 15 * 60
 TRIES = {"here": 8, "ip": 60, "name": 60, "all": 120}  # wrong PINs in a window: for one name from one place, from one place, for one name from anywhere, for a private sample PIN from anywhere
-TABLES = ("push", "accounts", "people", "sessions", "invites", "shifts", "covers", "calls", "ledger", "notes", "payruns", "asks", "log", "runs")
+TABLES = ("push", "accounts", "people", "sessions", "invites", "shifts", "covers", "calls", "ledger", "notes", "payruns", "asks", "log", "runs", "briefs", "clips", "heard")
 
 
 class Wrong(Exception):

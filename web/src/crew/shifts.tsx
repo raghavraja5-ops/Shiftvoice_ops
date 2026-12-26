@@ -8,7 +8,7 @@ import type { Shift } from '@/lib/types'
 import { stationName, WORDS } from '@/lib/words'
 import { Alerts } from '@/ui/alerts'
 import { Button, Confirm, Panel, Problem, Row, Section, Tag, tint, Voice } from '@/ui/base'
-import { News } from './messages'
+import { Brief, News } from './messages'
 
 /** One shift, as a flat block in its station's colour. */
 const Block = ({ shift, over, title, under, tag, big, children }: { shift: { station: string }; over: string; title: string; under: string; tag?: string; big?: boolean; children: ReactNode }) => (
@@ -43,6 +43,8 @@ export function ShiftsPage() {
               : x.state === 'planned' && <Button look="primary" busy={a.busy === 'yes'} onClick={() => a.run('yes', () => s.act('confirm', { id: x.id }))}>{w.coming}</Button>}<Button look="white" onClick={() => setAsk(x)}>{w.cant}</Button></>}
             <Problem>{!i && !ask && a.error}</Problem></Block>) : <Panel><p className="p-5">{w.none}</p></Panel>}
         </div>
+
+        {d.briefs.some(b => !b.seen) && <Section title={w.learn}><Brief b={d.briefs.find(b => !b.seen)!} /></Section>}
 
         <Section title={w.kitchen}><Button className="w-full" onClick={() => talk('kitchen')} icon={<Voice className="-ml-2 size-7" />}>{w.finished}</Button></Section>
 

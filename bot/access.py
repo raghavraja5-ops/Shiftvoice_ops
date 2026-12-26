@@ -19,6 +19,7 @@ PERMS = {
     "delivery.count": ("Say what a supplier brought", ALL),
     "delivery.settle": ("Settle a delivery and scan slips", LEAD),
     "handover.write": ("Leave and read handover notes", LEAD),
+    "studio.make": ("Make and send short briefs in Content Studio", LEAD),
     "team.manage": ("Add and remove people", LEAD),
     "flows.run": ("Call the whole team with a message, or start a stock count", LEAD),
     "flows.change": ("Choose which calls run by themselves, and when", OWNER),

@@ -2,7 +2,7 @@
 import datetime as dt
 import time
 
-from . import access, accounts, engine, flows, kitchen
+from . import access, accounts, engine, flows, kitchen, studio
 from .agent import month
 from .config import LANGS, NEED, OUTLETS, STATIONS
 from .engine import iso, js
@@ -44,7 +44,7 @@ def state(p, outlet, start=None):
 
 def mine(p):
     ws = p["ws"]
-    return {"shifts": [{**shift(s), **({"back": engine.can_return(s) is not None} if s["state"] == "absent" and engine.ends(s) > engine.now() else {})} for s in engine.shifts(ws, iso(), iso(8), who=p["id"])], "missed": missed(p), "news": flows.news(p), "hisaab": engine.hisaab(ws, [p])[p["id"]],
+    return {"shifts": [{**shift(s), **({"back": engine.can_return(s) is not None} if s["state"] == "absent" and engine.ends(s) > engine.now() else {})} for s in engine.shifts(ws, iso(), iso(8), who=p["id"])], "missed": missed(p), "news": flows.news(p), "briefs": studio.feed(p), "hisaab": engine.hisaab(ws, [p])[p["id"]],
             "notes": [{k: n[k] for k in ("id", "text", "at", "reply", "replied_by")} for n in db().rows("select * from notes where ws=? and person=? order by at desc limit 5", ws, p["id"])]}
 
 

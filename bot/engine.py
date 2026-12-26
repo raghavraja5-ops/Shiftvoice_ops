@@ -152,6 +152,8 @@ def create_demo(which="erode", ws=None):
         for who, rs, off, state in at.advances:
             o = next(p[3] for p in at.people if p[0] == who)
             db().put("ledger", id=new_id(), ws=ws, outlet=o, person=f"{ws}.{who}", kind="advance", amount=rs, day=iso(off), note="Advance", state=state, by=next(p[1] for p in at.people if p[2] == "manager" and p[3] == o) if state == "agreed" else None, at=time.time() + off * 86400)
+        from . import studio
+        studio.example(ws, which)
     return ws
 
 

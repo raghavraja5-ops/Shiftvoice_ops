@@ -22,7 +22,7 @@ export interface Reached { id: string; name: string; call: string; state: 'yes' 
 export interface Flow { id: string; name: string; to: string; about: string; at: number; time: string; on: boolean; run: boolean; last: { outlet: string | null; at: number; people: Reached[] }[] }
 
 interface Base { rev: number; now: number; today: string; tomorrow: string; restaurant: string; owner: string | null; me: { id: string; name: string; role: Role; role_name: string; lang: Lang; outlet: string | null; sign_in?: string; pin: boolean; sample: boolean }; can: string[]; langs: Record<Lang, string>; ring: Call | null }
-export interface CrewState extends Base { shifts: Shift[]; missed: { id: string; shift: Shift }[]; hisaab: Hisaab; news: { id: string; text: string; by: string | null; at: number; seen: boolean }[]; notes: { id: string; text: string; at: number; reply: string | null; replied_by: string | null }[] }
+export interface CrewState extends Base { briefs: { id: string; kind: 'job' | 'first'; title: string; lines: string[]; by: string | null; at: number; seen: boolean; ends: number[] | null; secs: number }[]; shifts: Shift[]; missed: { id: string; shift: Shift }[]; hisaab: Hisaab; news: { id: string; text: string; by: string | null; at: number; seen: boolean }[]; notes: { id: string; text: string; at: number; reply: string | null; replied_by: string | null }[] }
 export interface LeadState extends Base {
   outlet: string; outlets: { id: string; name: string }[]; week: string[]; stations: Record<string, { name: string; title: string }>; hours: Record<string, Record<string, Hours>>; shifts: Shift[]; days: Record<string, Day>; people: Person[]; covers: Cover[]
   asks: { id: string; person: string; text: string; means: string; at: number }[]
@@ -36,6 +36,8 @@ export interface Dish { id: string; name: string; unit: string; left: number; lo
 export interface Delivery { supplier: string; what: string; ordered: number; received: number; damaged: number; missing: number; claim: number; open: boolean; messages: { lang: string; text: string }[] }
 export interface Board { outlet: string; name: string; items: Dish[]; delivery: Delivery }
 export interface Handover { id: string; by: string; at: number; said: string; sample: boolean; lines: string[] }
+export interface BriefText { title: string; lines: string[]; check?: string[] | true }
+export interface Brief { id: string; kind: 'job' | 'first'; name: string; outlet: string; outlet_name: string; station: string | null; who: string; by: string | null; at: number; sent: number | null; text: Record<Lang, BriefText>; clips: Partial<Record<Lang, number[]>>; secs: number; old: string | null; people: { id: string; name: string; lang: string; how: 'heard' | 'read' | null }[]; sizes: { team: number; new: number } }
 export interface Slip { supplier: string; added: { name: string; unit: string; came: number; now: number }[]; skipped: string[] }
 export type State = CrewState | LeadState
 export interface DemoPerson { key: string; name: string; role: Role; role_name: string; title: string; outlet: string; lang: string; token: string }

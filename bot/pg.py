@@ -25,7 +25,7 @@ def direct(url):
 
 
 def schema(sql):
-    sql = sql.replace("integer primary key autoincrement", "bigserial primary key").replace(" end integer", ' "end" integer')
+    sql = sql.replace("integer primary key autoincrement", "bigserial primary key").replace(" end integer", ' "end" integer').replace(" data blob", " data bytea")
     return re.sub(r"\breal\b", "double precision", re.sub(r"\binteger\b", "bigint", sql))
 
 

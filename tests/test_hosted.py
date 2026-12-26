@@ -11,7 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from bot import engine, kitchen, pg, push, store  # noqa: E402
-from tests import test_bots, test_real_app  # noqa: E402
+from tests import test_bots, test_real_app, test_studio  # noqa: E402
 
 FILES = store.reset
 
@@ -154,7 +154,7 @@ def load_tests(loader, tests, pattern):
                 yield from flat(t)
             else:
                 yield t
-    rest = [t for m in (test_bots, test_real_app) for t in flat(loader.loadTestsFromModule(m)) if t.id() != "tests.test_bots.Kitchen.test_boards_go_when_the_restaurant_does"]  # that one looks for files
+    rest = [t for m in (test_bots, test_real_app, test_studio) for t in flat(loader.loadTestsFromModule(m)) if t.id() != "tests.test_bots.Kitchen.test_boards_go_when_the_restaurant_does"]  # that one looks for files
     all_.addTests(rest[part[0]::part[1]])
     return all_
 

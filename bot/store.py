@@ -49,6 +49,12 @@ create table if not exists asks(id text primary key, ws text, outlet text, perso
 create table if not exists accounts(name text primary key, person text unique, ws text, pin text, at real);
 create table if not exists tries(scope text primary key, n integer, until real);
 create table if not exists runs(id text primary key, ws text, outlet text, flow text, by text, at real, text text, own text);
+create table if not exists briefs(id text primary key, ws text, outlet text, station text, kind text, said text, facts text, text text, who text, by text, at real, sent real);
+create index if not exists briefs_ws on briefs(ws);
+create table if not exists clips(id text primary key, ws text, brief text, lang text, mark text, ends text, data blob);
+create index if not exists clips_brief on clips(brief);
+create table if not exists heard(id text primary key, ws text, brief text, person text, how text, at real);
+create index if not exists heard_brief on heard(brief);
 create table if not exists usage(day text, scope text, n real, primary key(day,scope));
 """
 ADDED = (("covers", "pick", "text"), ("covers", "asked_at", "real"), ("covers", "urged", "integer"), ("people", "own", "text"), ("people", "since", "text"), ("calls", "by", "text"), ("ws", "place", "text"), ("ws", "slug", "text"), ("ws", "about", "text"), ("calls", "run", "text"))  # after the first version

@@ -8,7 +8,7 @@ import json
 import re
 import time
 
-from . import access, engine, flows, kitchen, speech
+from . import access, engine, flows, kitchen, speech, studio
 from .config import HELLO, LANGS, NEED, OUTLETS, OWN_OUTLET, SPELT, STATIONS, STYLE
 from .engine import DAYS, Refuse, date, day_name, iso, when
 from .store import db, js
@@ -227,6 +227,9 @@ class Agent:
         ns = db().rows("select * from notes where ws=? and person=? order by at desc limit 3", ws, p["id"])
         for x in ns:
             out.append(f"They asked the manager: \"{x['text']}\". " + (f"{x['replied_by']} answered: \"{x['reply']}\"" if x["replied_at"] else "No answer yet."))
+        briefs = studio.feed(p)[:4]
+        if briefs:
+            out.append("BRIEFS they were sent on how work is done here. If they ask about one of these jobs, say only the one step that answers it, in these words, and don't recite the others: " + " ".join(f"[{b['title']}: {' '.join(b['lines'])}]" for b in briefs))
         lead = db().one("select name from people where ws=? and role='manager' and outlet=? and active=1", ws, p["outlet"])
         out.append(f"The manager is {lead['name'] if lead else 'the owner'}.")
         out.append("You DON'T know: food for the staff, travel, tips, uniform, leaving early or coming late, who else is working, pay rises, holidays, why anyone is away. For these say you don't know, and offer to ask the manager.")
@@ -328,7 +331,7 @@ class Agent:
         elif kind == "brief":
             job = f"This is the night call to {p['name']}, the owner. First how today went, in one sentence with its two or three figures that matter. Then the one thing that most needs them: an empty shift tomorrow, a decision, money to claim. Leave out whatever is fine, and say that everyone came rather than counting shifts. Offer to settle things one at a time, and do it with your tools."
         elif p["role"] == "staff":
-            job = f"{p['name']} opened a call to you. They may want to know their shifts or their pay, say they can't come, ask for an advance, leave a message for the manager, or say that a dish is finished, how much is left, or what a supplier brought. Help with that."
+            job = f"{p['name']} opened a call to you. They may want to know their shifts or their pay, say they can't come, ask for an advance, leave a message for the manager, ask how a job is done here, or say that a dish is finished, how much is left, or what a supplier brought. Help with that."
         else:
             job = f"{p['name']} opened a call to you. Help them run the roster and pay by voice: who's working, what's empty, who can cover, how much extra to offer, shift timings, limits, advances, adding people to the team, what's finished in the kitchen, and what a supplier brought. Start with what needs them most right now, if anything does. "\
                   + ("They decide the limits. When they ask for a change, use the tool: it checks the change and tells you what it would mean. Say that in one short sentence and ask for a yes." if p["role"] == "owner" else "The owner decides the limits and usual hours. When the manager wants one changed, use the same tools: your request goes to the owner, so never say it has changed.")\

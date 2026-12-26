@@ -21,6 +21,7 @@ HTTP = requests.Session()
 HTTP.mount("https://", requests.adapters.HTTPAdapter(pool_connections=4, pool_maxsize=32))
 TERMS = ["shift", "leave", "extra pay", "advance", "limit", "salary", "rupees"]
 RATE = 24000  # samples a second of the voice going out
+KBPS = 64  # size of a recording that's kept
 
 
 class SpeechError(Exception):
@@ -387,6 +388,35 @@ def tidy(text, lang="en-IN"):
     """What the voice should read. Numbers stay as digits, which it reads in the right language."""
     text = re.sub(r"₹\s?([\d,]+)", lambda m: m.group(1).replace(",", "") + " " + RUPEES.get(lang, "rupees"), text)
     return re.sub(r"[*_#•`\[\]]|[\U0001F000-\U0001FAFF\u2600-\u27BF]", "", text).strip()
+
+
+def record(lines, lang):
+    """Reads a few lines into one MP3. Returns it with the second at which each line ends, or None if it didn't work.
+
+    Every line is asked for on its own, so its length is known exactly: at a fixed rate, bytes are time."""
+    say = [tidy(local(x, lang), lang) for x in lines]
+    for _ in range(2):
+        out, ends = b"", []
+        try:
+            with connect("wss://api.sarvam.ai/text-to-speech/ws?model=bulbul:v4-flash&send_completion_event=true", additional_headers=_head(), open_timeout=6, max_size=None) as s:
+                s.send(json.dumps({"type": "config", "data": {"language_code": lang, "speaker": LANGS[lang][3], "speech_sample_rate": RATE, "output_audio_codec": "mp3", "output_audio_bitrate": f"{KBPS}k", "pace": 1.0, "min_buffer_size": 30}}))
+                for x in say:
+                    s.send(json.dumps({"type": "text", "data": {"text": x if re.search(r"[.!?।]$", x) else x + "."}}))
+                    s.send('{"type":"flush"}')
+                while len(ends) < len(say):
+                    d = json.loads(s.recv(timeout=15))
+                    if d["type"] == "audio":
+                        out += base64.b64decode(d["data"]["audio"])
+                    elif d["type"] == "error":
+                        print("record", str(d.get("data"))[:160], flush=True)
+                        break
+                    elif d["type"] == "event":
+                        ends.append(round(len(out) / (KBPS * 125), 2))
+        except Exception as e:
+            print("record", type(e).__name__, flush=True)
+        if len(ends) == len(say) and all(b > a for a, b in zip([0, *ends], ends)):
+            return out, ends
+    return None, None
 
 
 class Mouth:
