@@ -22,6 +22,7 @@ from .speech import words
 HMM = set("hmm hm mm mhm haan han haa ha ok okay achha accha acha right yes yeah ji sari seri aama aam howdu hau sari हाँ हां हम्म अच्छा जी ठीक ஆமா ஆமாங்க சரி சரிங்க ஓகே ம் ஹ்ம் ಹೌದು ಸರಿ ಹಾ ಹ್ಮ್ అవును సరే ఆ ఊ హా".split())
 QUIET, GIVE_UP, LONGEST = 11, 24, 275 if os.environ.get("VERCEL") else 360  # seconds. Vercel closes a connection at 300
 PAUSE, TALKING = 1.1, 4  # how long to wait for the rest of a sentence: after a pause, and once they've started again
+SLOW = 2.0  # seconds without an answer before the cached "one moment" is played. Most answers start in about one
 
 
 def split(buf, first):
@@ -41,6 +42,7 @@ class Live:
         self.ws, self.p, self.call = ws, person, call
         self.a = Agent(person, call, topic)
         self.out, self.todo = threading.Lock(), queue.Queue()
+        self.air = threading.RLock()  # one voice at a time: the waiting cue never lands in the middle of a reply
         self.turn, self.stop, self.hold = 0, threading.Event(), []
         self.thinking, self.until, self.sent, self.saying = False, 0.0, 0.0, ""
         self.quiet, self.nudged, self.over, self.began = time.time(), False, False, time.time()
@@ -61,6 +63,10 @@ class Live:
                 self.over = True
 
     def audio(self, turn, pcm):
+        with self.air:
+            self._audio(turn, pcm)
+
+    def _audio(self, turn, pcm):
         if turn != self.turn or self.stop.is_set():
             return
         now = time.time()
@@ -201,10 +207,13 @@ class Live:
                 self.send(t="err", text="That didn't go through. Please say it again.")
 
     def acknowledge(self, turn, lang, at):
-        """Play the cached language-matched cue at once. This does not call Bulbul."""
-        cue = voice_ack.clip(lang or self.a.lang or self.p["lang"])
-        self.send(t="ack", turn=turn, text=cue["text"], language=cue["language"], cached=True)
-        self.audio(turn, cue["pcm"])
+        """Play the cached language-matched cue, only if this reply still hasn't started. This does not call Bulbul."""
+        with self.air:
+            if turn != self.turn or self.stop.is_set() or self.sent or not self.thinking:
+                return
+            cue = voice_ack.clip(lang or self.a.lang or self.p["lang"])
+            self.send(t="ack", turn=turn, text=cue["text"], language=cue["language"], cached=True)
+            self.audio(turn, cue["pcm"])
         if at:
             voice_ack.note_ttfa(max(0, int((time.time() - at) * 1000)))
 
@@ -215,7 +224,10 @@ class Live:
         self.saying, self.sent, self.until, self.t_final = "", 0.0, 0.0, at
         turn, stop = self.turn, self.stop
         self.send(t="think", turn=turn)
-        self.acknowledge(turn, lang, at)
+        if text:  # they said something and are waiting. The opening hello never starts with "one moment"
+            cue = threading.Timer(SLOW, self.acknowledge, (turn, lang, at))
+            cue.daemon = True
+            cue.start()
         if text:
             self.a.hears(text, lang, other)
             self.log("them", text, lang)

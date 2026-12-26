@@ -1,4 +1,4 @@
-import { BASE } from '@/lib/base'
+import { ALONE, BASE } from '@/lib/base'
 import { ArrowLeftIcon, ArrowRightIcon, PhoneXIcon, SpeakerHighIcon, StopIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/format'
@@ -49,7 +49,7 @@ function Languages() {
 }
 
 const SLIDES: { title: string; text: string; Show: () => ReactNode }[] = [
-  { title: 'It’s 6 pm and Ramesh can’t come tomorrow', text: 'ShiftVoice OS covers sample outlets Erode Mess, Delhi Dhaba, and Spice Courtyard. Vijay runs a small restaurant. Now he has to phone the whole team, agree the extra pay, and still remember it on payday.', Show: Problem },
+  { title: 'It’s 6 pm and Ramesh can’t come tomorrow', text: (ALONE ? '' : 'ShiftVoice OS covers sample outlets Erode Mess, Delhi Dhaba, and Spice Courtyard. ') + 'Vijay runs a small restaurant. Now he has to phone the whole team, agree the extra pay, and still remember it on payday.', Show: Problem },
   { title: 'ShiftVoice makes the calls', text: 'It phones the people who can do the job, one at a time, and agrees the pay within the limit Vijay sets. The roster and the pay record update by themselves.', Show: Works },
   { title: 'Everyone talks in their own language', text: 'Sarvam listens, answers and speaks live, so a cook can interrupt, bargain or ask about their pay. Tap a language to hear a call begin.', Show: Languages },
 ]
@@ -71,7 +71,7 @@ export function Intro({ done }: { done: (place?: Place) => void }) {
         <p className="text-sm text-ink-2 max-sm:sr-only" aria-live="polite">{i + 1} of {SLIDES.length}</p>
         <div className="flex gap-2 max-sm:w-full">
           {i > 0 && <Button aria-label="Back" className="px-3.5" onClick={() => to(i - 1)}><ArrowLeftIcon weight="bold" className="size-5" /></Button>}
-          {last ? <><Button look="primary" className="max-sm:min-w-0 max-sm:flex-1 max-sm:px-2" onClick={() => done('erode')}><span className="max-sm:sr-only">Open</span>Erode Mess</Button><Button look="primary" className="max-sm:min-w-0 max-sm:flex-1 max-sm:px-2" onClick={() => done('dhaba')}><span className="max-sm:sr-only">Open</span>Delhi Dhaba</Button><Button look="plain" className="max-sm:min-w-0" nativeButton={false} render={<a href="/console" />}>Spice Courtyard</Button></>
+          {last ? <><Button look="primary" className="max-sm:min-w-0 max-sm:flex-1 max-sm:px-2" onClick={() => done('erode')}><span className="max-sm:sr-only">Open</span>Erode Mess</Button><Button look="primary" className="max-sm:min-w-0 max-sm:flex-1 max-sm:px-2" onClick={() => done('dhaba')}><span className="max-sm:sr-only">Open</span>Delhi Dhaba</Button>{!ALONE && <Button look="plain" className="max-sm:min-w-0" nativeButton={false} render={<a href="/console" />}>Spice Courtyard</Button>}</>
             : <Button look="primary" className="max-sm:flex-1" onClick={() => to(i + 1)}>Next<ArrowRightIcon weight="bold" className="size-4" /></Button>}
         </div></div></footer>
     </div>
