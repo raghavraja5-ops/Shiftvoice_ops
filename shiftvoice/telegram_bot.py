@@ -41,9 +41,18 @@ _last_sent = False
 _last_notice = ("", 0.0)
 
 
+def sanitize_token(value):
+    """Strip wrapping quotes, whitespace, and an accidental leading bot prefix."""
+    text = (value or "").strip().strip('"').strip("'").strip()
+    text = re.sub(r"\s+", "", text)
+    if text.lower().startswith("bot") and ":" in text[3:]:
+        text = text[3:]
+    return text
+
+
 def telegram_token():
     for name in TG_TOKEN_VARS:
-        value = (os.environ.get(name) or "").strip()
+        value = sanitize_token(os.environ.get(name) or "")
         if value:
             return value
     return None
@@ -118,8 +127,28 @@ def allowlist_status():
         "configured": bool(telegram_token()),
         "allowlisted_count": len(env_allowed_chat_ids()),
         "delivery": delivery,
-        "webhook_ready": bool(status.get("enabled") and status.get("mode") == "webhook"),
+        "webhook_ready": _webhook_is_ready(),
+        "enabled": _webhook_is_ready() or bool(status.get("enabled")),
+        "last_error": status.get("last_error"),
+        "reason": "webhook" if _webhook_is_ready() else status.get("reason"),
     }
+
+
+def _webhook_is_ready():
+    if status.get("enabled") and status.get("mode") == "webhook" and not status.get("last_error"):
+        return True
+    if int(status.get("updates_handled") or 0) > 0 and not status.get("last_error"):
+        return True
+    return False
+
+
+def mark_webhook_delivery():
+    """A verified webhook delivery proves the published webhook is live on this instance."""
+    global _webhook_ready
+    status.update(enabled=True, mode="webhook", reason="webhook", last_error=None)
+    if not status.get("webhook_url"):
+        status["webhook_url"] = PUBLISHED_URL + WEBHOOK_PATH
+    _webhook_ready = True
 
 
 def notify_allowed(text):
@@ -127,9 +156,12 @@ def notify_allowed(text):
     global _last_sent, _last_notice
     if not telegram_token() or not env_allowed_chat_ids():
         return {"status": "Draft / Local Mode", "sent": 0}
-    message = (text or "").strip()[:3500]
+    message = (text or "").strip()[:500]
     if not message:
         return {"status": allowlist_status()["delivery"], "sent": 0}
+    if not persist.allow_quota("telegram:3600", 3600, 30):
+        status["last_error"] = "telegram send quota exceeded"
+        return {"status": allowlist_status()["delivery"], "sent": 0, "quota": True}
     now = time.time()
     if message == _last_notice[0] and now - _last_notice[1] < 8:
         return {"status": "Sent via Telegram" if _last_sent else "Telegram: ready", "sent": 0, "deduped": True}
@@ -332,7 +364,7 @@ def handle_update(update):
     message = update.get("message") or update.get("edited_message") or {}
     try:
         handle_message(message)
-        status["last_error"] = None
+        mark_webhook_delivery()
         return {"ok": True}
     except Exception as error:
         status["last_error"] = type(error).__name__

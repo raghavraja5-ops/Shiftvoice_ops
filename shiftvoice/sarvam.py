@@ -9,18 +9,51 @@ import urllib.error
 import urllib.request
 import uuid
 
+from languages import CODES, speaker_for
+
 BASE = "https://api.sarvam.ai"
 
 STT_MODEL = "saaras:v4"
 LLM_EXTRACT_MODEL = "sarvam-105b"            # reasoning_effort=none for fast structured extraction
 LLM_BRIEF_MODEL = "sarvam-105b-conversations"  # low-latency dialogue model
 TTS_MODEL = "bulbul:v4-flash"
+TRANSLATE_MODEL = "mayura:v1"
+TRANSLATE_FALLBACK_MODEL = "sarvam-translate:v1"
+DOC_AI_MODEL = "sarvam-vision-v1"
+PRISM_MODEL = "sarvam-prism"
+
+PRISM_QUESTIONS = {
+    "mid_note_undo": {
+        "type": "noul",
+        "instructions": "Does the speaker retract or undo an earlier item update mid-message?",
+    },
+    "escalate_telegram": {
+        "type": "noul",
+        "instructions": "Should this event immediately alert the floor manager on Telegram?",
+    },
+    "urgency": {
+        "type": "choice",
+        "instructions": "Classify operational urgency for dinner service.",
+        "criteria": {
+            "routine": "Normal dinner service update",
+            "rush_hour_priority": "Needs attention during rush hour",
+            "critical_vip_or_allergy": "VIP, allergy, or safety critical",
+        },
+    },
+    "service_impact": {
+        "type": "score",
+        "instructions": "Rate immediate guest impact from 1 (low) to 5 (high).",
+        "criteria": ["1 low", "2", "3", "4", "5 high"],
+    },
+}
 
 # Published PAYG rates (sarvam-api-notes.md), excl. GST. Used only to price measured usage.
 RATE_STT_PER_MIN = 0.49
 RATE_TTS_FLASH_PER_1K_CHARS = 2.00
 RATE_LLM_IN_PER_M = 10.0
 RATE_LLM_OUT_PER_M = 25.0
+RATE_TRANSLATE_PER_1K_CHARS = 0.50
+RATE_DOC_AI_EXTRACT_PER_PAGE = 1.00
 
 KEYTERMS = [
     "Indiranagar", "Koramangala", "Spice Courtyard", "rooftop", "indoor", "6-top", "10-top",
@@ -56,6 +89,21 @@ def _post(path, data, headers, timeout=60):
     return status, body, int((time.perf_counter() - t) * 1000)
 
 
+def _get(path, timeout=30):
+    req = urllib.request.Request(BASE + path, headers={"api-subscription-key": _key()})
+    t = time.perf_counter()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = r.read()
+            status = r.status
+    except urllib.error.HTTPError as e:
+        msg = e.read().decode("utf-8", "replace")[:400]
+        raise SarvamError(f"{path} HTTP {e.code}: {msg}")
+    except urllib.error.URLError as e:
+        raise SarvamError(f"{path} network error: {e.reason}")
+    return status, body, int((time.perf_counter() - t) * 1000)
+
+
 def audio_duration_seconds(data: bytes, suffix=".bin"):
     try:
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as f:
@@ -70,6 +118,8 @@ def audio_duration_seconds(data: bytes, suffix=".bin"):
 
 
 def transcribe(audio: bytes, filename="note.webm", content_type="audio/webm", mode="codemix", language_code="unknown"):
+    if language_code not in CODES and language_code not in ("unknown", "auto"):
+        language_code = "unknown"
     b = uuid.uuid4().hex
     parts = []
 
@@ -131,24 +181,28 @@ def chat(messages, model=LLM_EXTRACT_MODEL, max_tokens=800, temperature=0.1, rea
     }
 
 
-TTS_VOICES = {
-    "ta-IN": "gokul_ta_narration",
-    "kn-IN": "chaitra_kn_conversation",
-    "hi-IN": "shubh_enhi_companion",
-    "en-IN": "shubh_enhi_companion",
-}
+TTS_VOICES = {code: speaker_for(code) for code in CODES}
 
 
 def tts(text, language_code="en-IN", speaker=None):
+    lang = language_code if language_code in TTS_VOICES else "en-IN"
+    chosen = speaker or TTS_VOICES.get(lang, "shubh_enhi_companion")
     body = {
         "text": text[:2400],
-        "language_code": language_code if language_code in TTS_VOICES else "en-IN",
+        "language_code": lang,
         "model": TTS_MODEL,
-        "speaker": speaker or TTS_VOICES.get(language_code, "shubh_enhi_companion"),
+        "speaker": chosen,
         "speech_sample_rate": 22050,
-        "pace": 1.1,
+        "pace": 1.15,
+        "enable_preprocessing": True,
     }
-    status, raw, ms = _post("/text-to-speech", json.dumps(body).encode(), {"Content-Type": "application/json"}, timeout=90)
+    try:
+        status, raw, ms = _post("/text-to-speech", json.dumps(body).encode(), {"Content-Type": "application/json"}, timeout=90)
+    except SarvamError:
+        if chosen == "shubh_enhi_ads":
+            raise
+        body["speaker"] = "shubh_enhi_ads"
+        status, raw, ms = _post("/text-to-speech", json.dumps(body).encode(), {"Content-Type": "application/json"}, timeout=90)
     d = json.loads(raw)
     audio = base64.b64decode(d["audios"][0])
     return {
@@ -159,6 +213,130 @@ def tts(text, language_code="en-IN", speaker=None):
         "cost_inr": round(len(text) / 1000 * RATE_TTS_FLASH_PER_1K_CHARS, 4),
         "model": TTS_MODEL,
         "speaker": body["speaker"],
+        "language_code": lang,
+    }
+
+
+def translate(text, target_language_code, source_language_code="en-IN", model=None):
+    """Translate supplier or floor text with Mayura, falling back to Sarvam Translate."""
+    target = target_language_code if target_language_code in CODES else "en-IN"
+    source = source_language_code if source_language_code in CODES or source_language_code == "auto" else "en-IN"
+    chosen = model or TRANSLATE_MODEL
+    payload = {
+        "input": (text or "")[:1000 if chosen == TRANSLATE_MODEL else 2000],
+        "source_language_code": source,
+        "target_language_code": target,
+        "model": chosen,
+        "mode": "modern-colloquial" if chosen == TRANSLATE_MODEL else "formal",
+        "numerals_format": "international",
+    }
+    t0 = time.perf_counter()
+    try:
+        status, raw, ms = _post("/translate", json.dumps(payload).encode(), {"Content-Type": "application/json"})
+    except SarvamError:
+        if chosen == TRANSLATE_FALLBACK_MODEL:
+            raise
+        payload["model"] = TRANSLATE_FALLBACK_MODEL
+        payload["mode"] = "formal"
+        payload["input"] = (text or "")[:2000]
+        status, raw, ms = _post("/translate", json.dumps(payload).encode(), {"Content-Type": "application/json"})
+        chosen = TRANSLATE_FALLBACK_MODEL
+    data = json.loads(raw)
+    translated = data.get("translated_text") or text
+    return {
+        "status": status,
+        "translated_text": translated,
+        "source_language_code": data.get("source_language_code") or source,
+        "target_language_code": target,
+        "ms": ms or int((time.perf_counter() - t0) * 1000),
+        "chars": len(text or ""),
+        "cost_inr": round(len(text or "") / 1000 * RATE_TRANSLATE_PER_1K_CHARS, 4),
+        "model": chosen,
+    }
+
+
+DOC_AI_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "supplier_name": {"type": "string", "description": "Supplier name printed on the kitchen delivery slip"},
+        "outlet_name": {"type": "string", "description": "Restaurant outlet that received the stock"},
+        "items": {
+            "type": "array",
+            "description": "Delivered kitchen stock lines with item name, quantity, and unit",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Ingredient or stock item name"},
+                    "quantity": {"type": "number", "description": "Delivered quantity"},
+                    "unit": {"type": "string", "description": "Unit such as kg"},
+                },
+            },
+        },
+    },
+}
+
+
+def _multipart(fields, files):
+    boundary = uuid.uuid4().hex
+    parts = []
+    for name, value in fields.items():
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+        )
+    for name, filename, content_type, data in files:
+        parts.append(
+            (f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="{filename}"\r\n'
+             f'Content-Type: {content_type}\r\n\r\n').encode() + data + b"\r\n"
+        )
+    body = b"".join(parts) + f"--{boundary}--\r\n".encode()
+    return body, f"multipart/form-data; boundary={boundary}"
+
+
+def document_extract(file_bytes, filename="delivery-slip.png", content_type="image/png", language="en-IN"):
+    """Run Sarvam Document AI extract on a kitchen delivery slip and poll until ready."""
+    body, ctype = _multipart(
+        {
+            "schema": json.dumps(DOC_AI_SCHEMA),
+            "language": language if language in CODES else "en-IN",
+            "output_format": "json",
+            "model": DOC_AI_MODEL,
+            "mode": "basic",
+            "instructions": (
+                "This is a kitchen delivery slip for restaurant stock-in. "
+                "Extract the supplier, outlet, and each delivered item name with quantity and unit."
+            ),
+        },
+        [("file", filename, content_type, file_bytes)],
+    )
+    t0 = time.perf_counter()
+    status, raw, _ms = _post("/doc-ai/v1/job/extract", body, {"Content-Type": ctype}, timeout=60)
+    job = json.loads(raw)
+    job_id = job.get("job_id")
+    if not job_id:
+        raise SarvamError("Document AI extract did not return a job_id")
+    terminal = {"completed", "partially_completed", "failed", "rejected"}
+    state = job.get("status") or "pending"
+    for _ in range(40):
+        if state in terminal:
+            break
+        time.sleep(1)
+        _st, raw_status, _ = _get(f"/doc-ai/v1/job/{job_id}/status")
+        state = (json.loads(raw_status) or {}).get("status") or state
+    if state not in ("completed", "partially_completed"):
+        raise SarvamError(f"Document AI job {state}")
+    _st, raw_results, _ = _get(f"/doc-ai/v1/job/{job_id}/results")
+    results = json.loads(raw_results)
+    pages = ((results.get("usage") or {}).get("pages_processed")
+             or (results.get("usage") or {}).get("pages_total") or 1)
+    return {
+        "status": status,
+        "job_id": job_id,
+        "job_status": state,
+        "result": results.get("result") or {},
+        "ms": int((time.perf_counter() - t0) * 1000),
+        "pages": pages,
+        "cost_inr": round(float(pages) * RATE_DOC_AI_EXTRACT_PER_PAGE, 4),
+        "model": DOC_AI_MODEL,
     }
 
 
@@ -199,6 +377,85 @@ def chat_stream(messages, model=LLM_BRIEF_MODEL, max_tokens=220, temperature=0.2
     except urllib.error.URLError as e:
         raise SarvamError(f"/v2/chat/completions stream network error: {e.reason}")
     chat_stream.last_ms = int((time.perf_counter() - t) * 1000)
+
+
+def _noul_prob(answer):
+    if not isinstance(answer, dict):
+        return None
+    if answer.get("noul") is not None:
+        return float(answer["noul"])
+    probs = answer.get("probabilities") or {}
+    if "yes" in probs:
+        return float(probs["yes"])
+    if "true" in probs:
+        return float(probs["true"])
+    return None
+
+
+def parse_prism_response(payload, latency_ms):
+    data = payload if isinstance(payload, dict) else {}
+    answers = data.get("answers") or {}
+    usage = data.get("usage") or {}
+    undo = answers.get("mid_note_undo") or {}
+    escalate = answers.get("escalate_telegram") or {}
+    urgency = answers.get("urgency") or {}
+    impact = answers.get("service_impact") or {}
+    return {
+        "live": True,
+        "model": data.get("model") or PRISM_MODEL,
+        "latency_ms": int(latency_ms),
+        "answers": answers,
+        "mid_note_undo": _noul_prob(undo),
+        "escalate_telegram": _noul_prob(escalate),
+        "urgency": urgency.get("choice"),
+        "urgency_confidence": urgency.get("confidence"),
+        "urgency_probabilities": urgency.get("probabilities") or {},
+        "service_impact": impact.get("score"),
+        "service_impact_confidence": impact.get("confidence"),
+        "usage": {
+            "input_tokens": usage.get("input_tokens"),
+            "output_tokens": usage.get("output_tokens"),
+        },
+    }
+
+
+def prism_fallback(state_text_or_dict):
+    return {
+        "live": False,
+        "model": PRISM_MODEL,
+        "latency_ms": 0,
+        "answers": {},
+        "mid_note_undo": None,
+        "escalate_telegram": None,
+        "urgency": None,
+        "urgency_confidence": None,
+        "urgency_probabilities": {},
+        "service_impact": None,
+        "service_impact_confidence": None,
+        "usage": {"input_tokens": None, "output_tokens": None},
+        "detail": "SARVAM_API_KEY is not set; Prism fallback is active",
+        "state": state_text_or_dict,
+    }
+
+
+def prism_triage(state_text_or_dict):
+    """Call Sarvam Prism Decisions API. Fallback only when the key is unset."""
+    if not (os.environ.get("SARVAM_API_KEY") or "").strip():
+        return prism_fallback(state_text_or_dict)
+    body = {
+        "model": PRISM_MODEL,
+        "state": state_text_or_dict,
+        "questions": PRISM_QUESTIONS,
+    }
+    status, raw, ms = _post(
+        "/v2/systemone",
+        json.dumps(body, ensure_ascii=False).encode(),
+        {"Content-Type": "application/json"},
+        timeout=60,
+    )
+    parsed = parse_prism_response(json.loads(raw), ms)
+    parsed["status"] = status
+    return parsed
 
 
 def ping():

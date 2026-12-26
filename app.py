@@ -27,11 +27,14 @@ if PKG not in sys.path:
 import auth  # noqa: E402
 import correction  # noqa: E402
 import demo  # noqa: E402
+import languages  # noqa: E402
 import loops  # noqa: E402
 import persist  # noqa: E402
 import policy  # noqa: E402
 import sarvam  # noqa: E402
+import shift_cover  # noqa: E402
 import state  # noqa: E402
+import stockin  # noqa: E402
 import telegram_bot  # noqa: E402
 
 HOST = os.environ.get("SHIFTVOICE_HOST", "0.0.0.0")
@@ -45,6 +48,10 @@ AUDIO_TYPES = {
     ".webm": "audio/webm", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg",
     ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".mp4": "audio/mp4",
 }
+SLIP_TYPES = {
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".pdf": "application/pdf",
+    ".webp": "image/webp",
+}
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
@@ -53,11 +60,20 @@ _rate_lock = threading.Lock()
 _rate_hits = defaultdict(deque)
 RATE_WINDOW_S = 60
 RATE_LIMITS = {
-    "loop": 40,
+    "loop": 80,
     "paid": 12,
     "reset": 10,
     "ping": 10,
     "unlock": 8,
+}
+# Shared across callers and published instances so one flood cannot spend the live voice key.
+GLOBAL_RATE_LIMITS = {
+    "loop": 120,
+    "paid": 12,
+}
+GLOBAL_HOUR_LIMITS = {
+    "loop": 400,
+    "paid": 40,
 }
 
 
@@ -80,9 +96,13 @@ def _client_ip():
     return forwarded or (request.remote_addr or "unknown")
 
 
+def _env_limit(name, default):
+    override = (os.environ.get(name) or "").strip()
+    return int(override) if override.isdigit() else default
+
+
 def _rate_ok(bucket):
-    override = (os.environ.get("SHIFTVOICE_RATE_" + bucket.upper()) or "").strip()
-    limit = int(override) if override.isdigit() else RATE_LIMITS[bucket]
+    limit = _env_limit("SHIFTVOICE_RATE_" + bucket.upper(), RATE_LIMITS[bucket])
     now = time.time()
     session = (request.headers.get("X-ShiftVoice-Session") or request.cookies.get("shiftvoice_judge") or "")[:64]
     key = (bucket, _client_ip(), session)
@@ -94,6 +114,20 @@ def _rate_ok(bucket):
             return False
         q.append(now)
         return True
+
+
+def _global_rate_ok(bucket):
+    minute_default = GLOBAL_RATE_LIMITS.get(bucket)
+    hour_default = GLOBAL_HOUR_LIMITS.get(bucket)
+    if minute_default is None:
+        return True
+    minute_limit = _env_limit("SHIFTVOICE_RATE_" + bucket.upper() + "_GLOBAL", minute_default)
+    hour_limit = _env_limit("SHIFTVOICE_RATE_" + bucket.upper() + "_HOUR", hour_default)
+    if not persist.allow_quota(bucket + ":60", RATE_WINDOW_S, minute_limit):
+        return False
+    if hour_limit and not persist.allow_quota(bucket + ":3600", 3600, hour_limit):
+        return False
+    return True
 
 
 def _json(payload, code=200):
@@ -150,14 +184,18 @@ def _require_ops():
 
 
 def _judge_gate(bucket="loop"):
-    if not _rate_ok(bucket):
+    denied = _require_ops()
+    if denied:
+        return denied
+    if not _rate_ok(bucket) or not _global_rate_ok(bucket):
         return _json({"error": "rate limit exceeded"}, 429)
     return None
 
 
 def _paid_gate(has_audio):
-    if (has_audio or demo.live_mode()) and not _rate_ok("paid"):
-        return _json({"error": "rate limit exceeded"}, 429)
+    if has_audio or demo.live_mode():
+        if not _rate_ok("paid") or not _global_rate_ok("paid"):
+            return _json({"error": "rate limit exceeded"}, 429)
     return None
 
 
@@ -182,7 +220,7 @@ def api_catalog():
             {"method": "POST", "path": "/api/auth/lock", "about": "Clear the ops unlock cookie"},
             {"method": "GET", "path": "/api/auth/status", "about": "Whether the ops passcode is configured and whether this browser is unlocked"},
             {"method": "POST", "path": "/api/reset", "about": "Admin reload of seed-data.json. Requires the ops passcode."},
-            {"method": "POST", "path": "/api/loop1", "about": "Ops voice note: multipart field audio, or JSON {transcript}. Rate limited. Delivery corrections and mid-note undo are detected automatically."},
+            {"method": "POST", "path": "/api/loop1", "about": "Ops voice note: multipart field audio, or JSON {transcript}. Requires Judge Mode passcode. Rate limited. Delivery corrections and mid-note undo are detected automatically."},
             {"method": "POST", "path": "/api/loop1/correct", "about": "Live delivery correction. Rate limited."},
             {"method": "POST", "path": "/api/loop1/midnote", "about": "Mid-note undo-and-replace demo. Rate limited."},
             {"method": "POST", "path": "/api/loop3", "about": "Founder brief: multipart field audio, or JSON {question, language}. Rate limited."},
@@ -195,7 +233,16 @@ def api_catalog():
             {"method": "POST", "path": "/api/sarvam/ping", "about": "Live Sarvam chat ping, or demo status when the key is unset. Rate limited."},
             {"method": "POST", "path": "/api/telegram/webhook", "about": "Telegram webhook: only chat IDs in TELEGRAM_ALLOWED_CHAT_IDS can run Loop 1"},
             {"method": "GET", "path": "/api/telegram/chats", "about": "Read-only Telegram status: configured or not, and how many chat IDs are allowlisted"},
-            {"method": "GET", "path": "/fixtures/<name>", "about": "Day 1 demo audio fixtures"},
+            {"method": "GET", "path": "/api/languages", "about": "Supported Sarvam Indian languages plus English"},
+            {"method": "POST", "path": "/api/restock/translate", "about": "Translate supplier restock drafts into the chosen Indian language"},
+            {"method": "POST", "path": "/api/translate", "about": "Translate supplier restock drafts into the chosen Indian language"},
+            {"method": "POST", "path": "/api/stockin/scan", "about": "Scan a kitchen delivery slip with Document AI and update stock"},
+            {"method": "POST", "path": "/api/scan-slip", "about": "Scan a kitchen delivery slip with Document AI and update stock"},
+            {"method": "POST", "path": "/api/prism-triage", "about": "Sarvam Prism decision triage for a floor note. Requires Judge Mode passcode."},
+            {"method": "POST", "path": "/api/voice-agent/shift-cover", "about": "Shift Cover Auto-Caller. Requires Judge Mode passcode."},
+            {"method": "GET", "path": "/api/voice-agent/shift-cover", "about": "Current Shift Cover board. Requires Judge Mode passcode."},
+            {"method": "GET", "path": "/api/voice-agent/payroll.csv", "about": "Export Payroll CSV. Requires Judge Mode passcode."},
+            {"method": "GET", "path": "/fixtures/<name>", "about": "Day 1 demo audio fixtures and the sample delivery slip"},
         ],
         "examples": {
             "reset": "curl -X POST $BASE/api/reset",
@@ -234,6 +281,14 @@ def favicon():
     return Response(status=204)
 
 
+@app.get("/sandbox.js")
+def sandbox_js():
+    path = os.path.join(STATIC_DIR, "sandbox.js")
+    with open(path, "rb") as f:
+        data = f.read()
+    return Response(data, mimetype="application/javascript; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/og.jpg")
 def og_image():
     path = os.path.join(STATIC_DIR, "og.jpg")
@@ -256,11 +311,18 @@ def api_health():
         "brand": "Spice Courtyard",
         "mode": "live" if demo.live_mode() else "demo",
         "sarvam_key_present": demo.live_mode(),
-        "telegram": {**telegram_bot.status, **telegram_bot.allowlist_status()},
-        "judge_mode": "open",
+        "telegram": {**telegram_bot.status, **telegram_bot.allowlist_status(),
+                     "enabled": telegram_bot.allowlist_status().get("enabled"),
+                     "webhook_ready": telegram_bot.allowlist_status().get("webhook_ready")},
+        "judge_mode": "passcode",
         "admin_reset": "passcode",
         "models": {"stt": sarvam.STT_MODEL, "llm_extract": sarvam.LLM_EXTRACT_MODEL,
-                   "llm_brief": sarvam.LLM_BRIEF_MODEL, "tts": sarvam.TTS_MODEL},
+                   "llm_brief": sarvam.LLM_BRIEF_MODEL, "tts": sarvam.TTS_MODEL,
+                   "translate": sarvam.TRANSLATE_MODEL, "document_ai": sarvam.DOC_AI_MODEL,
+                   "prism": sarvam.PRISM_MODEL,
+                   "voice_agents": "saaras:v4 + sarvam-105b-conversations + bulbul:v4-flash + mayura:v1"},
+        "prism_ready": demo.live_mode(),
+        "languages": languages.catalog(),
         "state_db": "sqlite",
         "shared_persist": "postgres" if persist.enabled() else "sqlite-local",
         "loop2": "live diner reservation and negotiation",
@@ -285,7 +347,11 @@ def fixtures(name):
     fp = os.path.join(FIXTURE_DIR, safe)
     if not os.path.isfile(fp):
         return _json({"error": "not found"}, 404)
-    ext, ct = guess_audio(safe, None)
+    ext = os.path.splitext(safe)[1].lower()
+    if ext in SLIP_TYPES:
+        ct = SLIP_TYPES[ext]
+    else:
+        _ext, ct = guess_audio(safe, None)
     with open(fp, "rb") as f:
         data = f.read()
     return Response(data, mimetype=ct, headers={"Cache-Control": "no-store"})
@@ -335,7 +401,7 @@ def api_telegram_webhook():
     got = request.headers.get("X-Telegram-Bot-Api-Secret-Token") or ""
     if not expected or len(got) != len(expected) or not hmac.compare_digest(got, expected):
         return _json({"ok": False, "error": "unauthorized"}, 401)
-    if not _rate_ok("loop"):
+    if not _rate_ok("loop") or not _global_rate_ok("loop"):
         return _json({"error": "rate limit exceeded"}, 429)
     try:
         update = request.get_json(silent=True) or {}
@@ -473,10 +539,9 @@ def api_loop():
                 transcript = corrections.MID_NOTE_DEMO
             res = loops.run_loop1(audio=audio, filename=filename, content_type=ct,
                                   transcript=transcript or None,
-                                  source=source, stt_mode=fields.get("stt_mode") or "codemix")
-            res["telegram"] = _telegram_delivery(
-                "Spice Courtyard kitchen update: " + (res.get("transcript") or transcript or "Loop 1")
-            )
+                                  source=source, stt_mode=fields.get("stt_mode") or "codemix",
+                                  language=fields.get("language") or None)
+            res["telegram"] = _telegram_delivery("Spice Courtyard kitchen update recorded.")
             _save_state()
             return _json(res)
         question = _clip(fields.get("question") or fields.get("text") or "")
@@ -537,7 +602,7 @@ def api_loop2():
             language=fields.get("language") or None,
         )
         if (res.get("decision") or {}).get("action") == "confirm":
-            res["telegram"] = _telegram_delivery("Spice Courtyard booking confirmed: " + (res.get("reply_text") or ""))
+            res["telegram"] = _telegram_delivery("Spice Courtyard booking confirmed.")
         else:
             res["telegram"] = telegram_bot.allowlist_status()
         return _loop2_response(res)
@@ -579,7 +644,7 @@ def api_loop2_stream():
             for event in policy.iter_turn(
                 audio=audio, filename=filename, content_type=ct,
                 transcript=transcript or None, source=fields.get("source") or "text",
-                session_id=session_id,
+                session_id=session_id, language=fields.get("language") or None,
             ):
                 if event.get("event") == "done":
                     _save_state()
@@ -614,6 +679,9 @@ def api_loop2_demo():
         if turn not in (1, 2, 3):
             raise ValueError("turn must be 1, 2, or 3")
         session_id = (fields.get("session_id") or "").strip() or None
+        gate = _paid_gate(False)
+        if gate:
+            return gate
         applied_loop1 = False
         if turn == 1:
             applied_loop1 = policy.ensure_loop1_board()
@@ -678,6 +746,9 @@ def api_judge_guided():
     denied = _judge_gate("loop")
     if denied:
         return denied
+    gate = _paid_gate(False)
+    if gate:
+        return gate
     try:
         steps = []
         mb = state.rows("SELECT status FROM menu_stock WHERE item_id='MB'")
@@ -708,6 +779,239 @@ def api_judge_guided():
     except Exception:
         traceback.print_exc()
         return _json({"error": "internal error"}, 500)
+
+
+@app.get("/api/languages")
+def api_languages():
+    return _json({"languages": languages.catalog(), "speakers": languages.TTS_SPEAKERS})
+
+
+@app.post("/api/restock/translate")
+@app.post("/api/translate")
+def api_restock_translate():
+    denied = _judge_gate("loop")
+    if denied:
+        return denied
+    try:
+        fields, _files = _payload()
+        language = languages.normalize_code(fields.get("language") or "hi-IN")
+        gate = _paid_gate(False)
+        if gate:
+            return gate
+        drafts = state.rows("SELECT * FROM restock_drafts ORDER BY created_at")
+        if not drafts:
+            # Seed a kitchen note so a supplier PO exists to translate.
+            loops.run_loop1(
+                transcript="Indiranagar rooftop full for 8 PM, Koramangala-la rendu 6-top free, Mutton Biryani khatam, Paneer 3 kg bacha hai.",
+                source="translate_seed",
+                language=language,
+            )
+            drafts = state.rows("SELECT * FROM restock_drafts ORDER BY created_at")
+        translated = []
+        total_ms = 0
+        cost = 0.0
+        model = "demo-translate"
+        for draft in drafts:
+            source = draft.get("draft_text") or ""
+            # If the stored draft is already vernacular, rebuild an English source from the item.
+            item = state.rows("SELECT * FROM menu_stock WHERE item_id=?", (draft["item_id"],))
+            sup = state.rows("SELECT * FROM suppliers WHERE supplier_id=?", (draft["supplier_id"],))
+            if item and sup:
+                source = loops._english_draft(sup[0], item[0], draft["outlet_id"], int(draft["quantity"] or 0))
+            result = loops.translate_restock_text(source, language)
+            total_ms += result["translate_ms"]
+            cost += result["cost_inr"]
+            model = result["model"]
+            state.conn().execute(
+                "UPDATE restock_drafts SET language=?, draft_text=? WHERE draft_id=?",
+                (language, result["translated_text"], draft["draft_id"]),
+            )
+            translated.append({
+                "draft_id": draft["draft_id"],
+                "item_id": draft["item_id"],
+                "language": language,
+                "source_text": source,
+                "draft_text": result["translated_text"],
+                "translate_ms": result["translate_ms"],
+                "model": result["model"],
+            })
+            state.log_causality(
+                "Supplier PO",
+                f"Translated restock {draft['item_id']} → {language} · {result['translate_ms']} ms",
+                translated[-1],
+                badge="Translate",
+            )
+        state.conn().commit()
+        state.log_telemetry({
+            "loop": "translate", "source": "restock", "language": language,
+            "llm_ms": total_ms, "total_ms": total_ms, "cost_inr": cost,
+            "detail": {"translate_ms": total_ms, "model": model, "count": len(translated)},
+        })
+        _save_state()
+        return _json({
+            "ok": True,
+            "language": language,
+            "translate_ms": total_ms,
+            "model": model,
+            "drafts": translated,
+            "cost_inr": round(cost, 4),
+            "state": state.snapshot(),
+        })
+    except ValueError as e:
+        return _json({"error": str(e)}, 400)
+    except sarvam.SarvamError as e:
+        return _json({"error": str(e)}, 502)
+    except Exception:
+        traceback.print_exc()
+        return _json({"error": "internal error"}, 500)
+
+
+@app.post("/api/stockin/scan")
+@app.post("/api/scan-slip")
+def api_stockin_scan():
+    denied = _judge_gate("loop")
+    if denied:
+        return denied
+    try:
+        fields, files = _payload()
+        sample = str(fields.get("sample") or "").lower() in ("1", "true", "yes")
+        upload = files.get("slip") or files.get("file") or files.get("image")
+        audio_like = bool(upload and upload.get("data"))
+        gate = _paid_gate(audio_like or sample)
+        if gate:
+            return gate
+        if not sample and not audio_like:
+            sample = True
+        filename = "delivery-slip.png"
+        content_type = "image/png"
+        data = None
+        if upload and upload.get("data"):
+            data = upload["data"]
+            filename = upload.get("filename") or filename
+            ext = os.path.splitext(filename)[1].lower()
+            content_type = SLIP_TYPES.get(ext) or upload.get("content_type") or content_type
+            sample = False
+        result = stockin.scan_delivery_slip(
+            file_bytes=data,
+            filename=filename,
+            content_type=content_type,
+            sample=sample,
+            language=fields.get("language") or "en-IN",
+            source=fields.get("source") or ("sample_slip" if sample else "document_ai"),
+        )
+        result["telegram"] = _telegram_delivery("Spice Courtyard kitchen delivery slip scanned. Stock updated.")
+        _save_state()
+        return _json(result)
+    except ValueError as e:
+        return _json({"error": str(e)}, 400)
+    except sarvam.SarvamError as e:
+        return _json({"error": str(e)}, 502)
+    except Exception:
+        traceback.print_exc()
+        return _json({"error": "internal error"}, 500)
+
+
+@app.post("/api/prism-triage")
+def api_prism_triage():
+    denied = _judge_gate("loop")
+    if denied:
+        return denied
+    try:
+        fields, _files = _payload()
+        gate = _paid_gate(False)
+        if gate:
+            return gate
+        note = _clip(fields.get("state") or fields.get("transcript") or fields.get("text") or "")
+        if not note:
+            note = "Indiranagar rooftop full for 8 PM, Mutton Biryani khatam."
+        state_payload = fields.get("state") if isinstance(fields.get("state"), (dict, list)) else {
+            "note": note,
+            "outlet_context": "Spice Courtyard Indiranagar and Koramangala dinner service",
+        }
+        result = sarvam.prism_triage(state_payload)
+        state.save_prism(result)
+        _save_state()
+        return _json(result)
+    except ValueError as e:
+        return _json({"error": str(e)}, 400)
+    except sarvam.SarvamError as e:
+        return _json({"error": str(e), "live": False}, 502)
+    except Exception:
+        traceback.print_exc()
+        return _json({"error": "internal error"}, 500)
+
+
+@app.get("/api/voice-agent/shift-cover")
+def api_shift_cover_state():
+    denied = _require_ops()
+    if denied:
+        return denied
+    return _json(shift_cover.load())
+
+
+@app.post("/api/voice-agent/shift-cover")
+def api_shift_cover_run():
+    denied = _judge_gate("loop")
+    if denied:
+        return denied
+    try:
+        fields, files = _payload()
+        audio = None
+        filename = "call.webm"
+        content_type = "audio/webm"
+        if "audio" in files and files["audio"]["data"]:
+            uploaded = files["audio"]
+            if len(uploaded["data"]) > MAX_UPLOAD:
+                raise ValueError("upload too large")
+            ext, content_type = guess_audio(uploaded["filename"], uploaded["content_type"])
+            filename = "call" + ext
+            audio = uploaded["data"]
+        gate = _paid_gate(bool(audio) or demo.live_mode())
+        if gate:
+            return gate
+        transcript = _clip(fields.get("transcript") or fields.get("text") or "Ramesh can't come tomorrow.")
+        result = shift_cover.run_cover(
+            transcript=transcript, audio=audio, filename=filename, content_type=content_type,
+        )
+        _save_state()
+        return _json(result)
+    except demo.DemoModeError as e:
+        return _json({"error": str(e)}, 400)
+    except ValueError as e:
+        return _json({"error": str(e)}, 400)
+    except sarvam.SarvamError as e:
+        return _json({"error": str(e), "live": False}, 502)
+    except Exception:
+        traceback.print_exc()
+        return _json({"error": "internal error"}, 500)
+
+
+@app.post("/api/voice-agent/shift-cover/approve")
+def api_shift_cover_approve():
+    denied = _judge_gate("loop")
+    if denied:
+        return denied
+    try:
+        fields, _files = _payload()
+        name = _clip(fields.get("name") or "Murugan")
+        result = shift_cover.approve(name)
+        _save_state()
+        return _json(result)
+    except ValueError as e:
+        return _json({"error": str(e)}, 400)
+
+
+@app.get("/api/voice-agent/payroll.csv")
+def api_shift_cover_payroll():
+    denied = _require_ops()
+    if denied:
+        return denied
+    body = shift_cover.payroll_csv()
+    return Response(
+        body,
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=shift-pay-approval.csv"},
+    )
 
 
 @app.errorhandler(413)

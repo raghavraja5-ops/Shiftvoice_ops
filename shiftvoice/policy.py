@@ -54,18 +54,12 @@ def _norm(text):
 
 
 def detect_language(text, stt_lang=None):
-    if re.search(r"[\u0B80-\u0BFF]", text or ""):
-        return "ta-IN"
-    if re.search(r"[\u0C80-\u0CFF]", text or ""):
-        return "kn-IN"
-    if re.search(r"[\u0900-\u097F]", text or ""):
-        return "hi-IN"
+    import languages
     t = _norm(text)
     if any(word in t for word in ("chahiye", "karo", "theek", "ruko", "kudu", "haan", "aur")):
-        return "hi-IN"
-    if stt_lang in ("ta-IN", "kn-IN", "hi-IN", "en-IN"):
-        return stt_lang
-    return "en-IN"
+        detected = languages.detect_from_text(text, stt_lang)
+        return detected if detected != "en-IN" else "hi-IN"
+    return languages.detect_from_text(text, stt_lang)
 
 
 def _slot_from_text(text):
@@ -576,7 +570,7 @@ LOOP2_STREAM_MAX_TOKENS = 90
 LOOP2_STREAM_SYSTEM = (
     "Phrase this restaurant booking decision in the caller's language. "
     "The first sentence must be the short opener already chosen, copied exactly, "
-    "8 to 10 words, ending with a period, question mark, or exclamation mark. "
+    "5 to 7 words, ending with a period, question mark, or exclamation mark. "
     "Do not rewrite that first sentence. "
     "Put the full policy-compliant offer only in sentence 2 and later. "
     "Do not add any offer, discount, dish, or promise that is not in the JSON. "
@@ -596,55 +590,55 @@ def short_opener(decision, language=None):
     blocked = (decision.get("blocked_dishes") or [{}])[0].get("name") or ""
     if language == "hi-IN":
         if blocked:
-            return f"{blocked} aaj khatam hai, main promise nahi karungi."
+            return f"{blocked} aaj khatam hai."
         return {
-            "counter": "Yeh discount hamare house cap ke bahar hai.",
-            "confirm": "Aapki table booking aaj raat confirm ho gayi.",
-            "escalate": "Is call par main yeh confirm nahi kar sakti.",
-            "waitlist": "Abhi koi fitting table free nahi hai ji.",
-            "clarify": "Kripya outlet, time, aur party size bata dijiye.",
-            "quote": "Yeh rooftop table aaj raat ke liye free hai.",
-            "overflow": "Requested rooftop par yeh party fit nahi hoti.",
-            "shoulder": "Requested rooftop par yeh party fit nahi hoti.",
-        }.get(action, "Main abhi live board se table check karti hoon.")
+            "counter": "Yeh discount house cap ke bahar.",
+            "confirm": "Aapki table booking confirm ho gayi.",
+            "escalate": "Main yeh booking confirm nahi kar sakti.",
+            "waitlist": "Abhi koi fitting table free nahi.",
+            "clarify": "Outlet, time, aur party size bataiye.",
+            "quote": "Yeh rooftop table aaj free hai.",
+            "overflow": "Yeh party requested rooftop par fit nahi.",
+            "shoulder": "Yeh party requested rooftop par fit nahi.",
+        }.get(action, "Main live board se table check karti hoon.")
     if language == "ta-IN":
         if blocked:
-            return f"{blocked} இன்று முடிந்தது, அதை உறுதி செய்ய முடியாது."
+            return f"{blocked} இன்று முடிந்தது."
         return {
-            "counter": "அந்த தள்ளுபடி வீட்டு வரம்புக்கு மேல் உள்ளது.",
-            "confirm": "உங்கள் Koramangala மேசை உறுதி செய்யப்பட்டது.",
-            "escalate": "இந்த அழைப்பில் என்னால் உறுதி செய்ய முடியாது.",
-            "waitlist": "இப்போது பொருத்தமான மேசை காலியாக இல்லை.",
-            "clarify": "கிளை, நேரம், மற்றும் நபர் எண்ணிக்கை சொல்லுங்கள்.",
-            "quote": "அந்த rooftop மேசை இன்று இரவு காலியாக உள்ளது.",
+            "counter": "அந்த தள்ளுபடி வரம்புக்கு மேல்.",
+            "confirm": "உங்கள் மேசை இப்போது உறுதி.",
+            "escalate": "இந்த முன்பதிவை உறுதி செய்ய முடியாது.",
+            "waitlist": "இப்போது பொருத்தமான மேசை இல்லை.",
+            "clarify": "கிளை, நேரம், நபர் எண்ணிக்கை சொல்லுங்கள்.",
+            "quote": "அந்த rooftop மேசை இன்று காலி.",
             "overflow": "கேட்ட rooftop இந்த குழுவிற்கு போதாது.",
             "shoulder": "கேட்ட rooftop இந்த குழுவிற்கு போதாது.",
-        }.get(action, "நேரடி பலகையில் மேசையை பார்க்கிறேன்.")
+        }.get(action, "நேரடி பலகையில் மேசை பார்க்கிறேன்.")
     if language == "kn-IN":
         if blocked:
-            return f"{blocked} ಇಂದು ಮುಗಿದಿದೆ, ಅದನ್ನು ಭರವಸೆ ನೀಡಲಾರೆ."
+            return f"{blocked} ಇಂದು ಮುಗಿದಿದೆ."
         return {
-            "counter": "ಆ ರಿಯಾಯಿತಿ ಮನೆಯ ಮಿತಿಗಿಂತ ಹೆಚ್ಚು.",
-            "confirm": "ನಿಮ್ಮ Koramangala ಮೇಜು ದೃಢವಾಗಿದೆ.",
-            "escalate": "ಈ ಕರೆಯಲ್ಲಿ ನಾನು ದೃಢಪಡಿಸಲಾರೆ.",
+            "counter": "ಆ ರಿಯಾಯಿತಿ ಮಿತಿಗಿಂತ ಹೆಚ್ಚು.",
+            "confirm": "ನಿಮ್ಮ ಮೇಜು ಈಗ ದೃಢವಾಗಿದೆ.",
+            "escalate": "ಈ ಬುಕಿಂಗ್ ದೃಢಪಡಿಸಲಾರೆ.",
             "waitlist": "ಈಗ ಸೂಕ್ತ ಮೇಜು ಖಾಲಿ ಇಲ್ಲ.",
-            "clarify": "ಔಟ್‌ಲೆಟ್, ಸಮಯ ಮತ್ತು ಜನರ ಸಂಖ್ಯೆ ಹೇಳಿ.",
-            "quote": "ಆ rooftop ಮೇಜು ಇಂದು ರಾತ್ರಿ ಖಾಲಿ ಇದೆ.",
+            "clarify": "ಔಟ್‌ಲೆಟ್, ಸಮಯ, ಜನರ ಸಂಖ್ಯೆ ಹೇಳಿ.",
+            "quote": "ಆ rooftop ಮೇಜು ಇಂದು ಖಾಲಿ.",
             "overflow": "ಕೇಳಿದ rooftop ಈ ಗುಂಪಿಗೆ ಸಾಲದು.",
             "shoulder": "ಕೇಳಿದ rooftop ಈ ಗುಂಪಿಗೆ ಸಾಲದು.",
-        }.get(action, "ಲೈವ್ ಬೋರ್ಡ್‌ನಲ್ಲಿ ಮೇಜು ಪರಿಶೀಲಿಸುತ್ತೇನೆ.")
+        }.get(action, "ಲೈವ್ ಬೋರ್ಡ್‌ನಲ್ಲಿ ಮೇಜು ನೋಡುತ್ತೇನೆ.")
     if blocked:
-        return f"{blocked} is finished tonight, I cannot promise it."
+        return f"{blocked} is finished tonight."
     return {
-        "counter": "That discount is above our house cap today.",
-        "confirm": "I can confirm your table for tonight now.",
-        "escalate": "I cannot confirm that booking on this call.",
-        "waitlist": "No fitting table is free for you now.",
-        "clarify": "Please share the outlet, time, and party size.",
-        "quote": "That rooftop table is free for you tonight.",
-        "overflow": "The requested rooftop cannot seat this party tonight.",
-        "shoulder": "The requested rooftop cannot seat this party tonight.",
-    }.get(action, "I am checking the live table board now.")
+        "counter": "That discount is above our cap.",
+        "confirm": "Your table is confirmed for tonight.",
+        "escalate": "I cannot confirm that booking now.",
+        "waitlist": "No fitting table is free now.",
+        "clarify": "Please share outlet, time, and party size.",
+        "quote": "That rooftop table is free tonight.",
+        "overflow": "The requested rooftop cannot seat you.",
+        "shoulder": "The requested rooftop cannot seat you.",
+    }.get(action, "I am checking the live board.")
 
 
 def _reply_keeps_policy(text, decision):
@@ -918,7 +912,10 @@ def iter_turn(audio=None, filename="call.webm", content_type="audio/webm", trans
         if sample:
             stt = demo.transcribe_or_explain(audio, filename=filename)
         else:
-            stt = sarvam.transcribe(audio, filename=filename, content_type=content_type, mode="codemix")
+            stt = sarvam.transcribe(
+                audio, filename=filename, content_type=content_type, mode="codemix",
+                language_code=language or "unknown",
+            )
         transcript = stt["transcript"]
         language = language or (stt or {}).get("language_code")
     if not transcript or not str(transcript).strip():
@@ -931,7 +928,7 @@ def iter_turn(audio=None, filename="call.webm", content_type="audio/webm", trans
     decision["language"] = lang
     fallback = phrase_decision(decision, lang)
     sentences = split_sentences(fallback)
-    opener = sentences[0] if sentences else short_opener(decision, lang)
+    opener = short_opener(decision, lang)
     llm = {"model": "deterministic", "ms": 1, "cost_inr": 0.0, "prompt_tokens": 0, "completion_tokens": 0}
     chunks = []
     ttfa_ms = None

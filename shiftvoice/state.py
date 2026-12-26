@@ -110,6 +110,8 @@ CREATE TABLE IF NOT EXISTS telegram_pending_chats (
   chat_id INTEGER PRIMARY KEY, username TEXT, first_name TEXT, requested_at TEXT, last_seen_at TEXT);
 CREATE TABLE IF NOT EXISTS telegram_revoked_chats (
   chat_id INTEGER PRIMARY KEY, revoked_at TEXT);
+CREATE TABLE IF NOT EXISTS quota_hits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, bucket TEXT, hit_at REAL);
 """
 
 
@@ -369,13 +371,108 @@ def snapshot():
         "waitlist": rows("SELECT * FROM waitlist"),
         "waitlist_drafts": rows("SELECT * FROM waitlist_drafts ORDER BY id DESC"),
         "escalations": rows("SELECT * FROM escalations ORDER BY created_at DESC"),
-        "policy_audit": rows("SELECT * FROM policy_audit ORDER BY id DESC LIMIT 20"),
-        "causality": rows("SELECT * FROM causality_events ORDER BY id DESC LIMIT 24"),
-        "events": rows("SELECT * FROM ops_events ORDER BY id DESC LIMIT 12"),
+        "policy_audit": [_public_causality(row) for row in rows("SELECT * FROM policy_audit ORDER BY id DESC LIMIT 20")],
+        "causality": [_public_causality(row) for row in rows("SELECT * FROM causality_events ORDER BY id DESC LIMIT 24")],
+        "events": [_public_event(row) for row in rows("SELECT * FROM ops_events ORDER BY id DESC LIMIT 12")],
         "telemetry": rows("SELECT id, loop, source, language, stt_ms, llm_ms, tts_ms, total_ms, cost_inr, created_at FROM call_telemetry ORDER BY id DESC LIMIT 12"),
-        "delivery": correction.current_delivery(),
+        "delivery": _public_delivery(correction.current_delivery()),
         "metrics": metrics(),
+        "prism": latest_prism(),
     }
+
+
+def save_prism(result):
+    with _lock:
+        c = conn()
+        c.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('prism', ?)",
+            (json.dumps(result, ensure_ascii=False),),
+        )
+        c.commit()
+
+
+def latest_prism():
+    found = rows("SELECT value FROM meta WHERE key='prism'")
+    if not found:
+        return None
+    try:
+        return json.loads(found[0]["value"])
+    except Exception:
+        return None
+
+
+def _scrub_detail(detail):
+    if not detail:
+        return detail
+    if isinstance(detail, str):
+        try:
+            parsed = json.loads(detail)
+        except Exception:
+            return detail
+        return json.dumps(_scrub_detail(parsed), ensure_ascii=False)
+    if isinstance(detail, dict):
+        cleaned = {}
+        for key, value in detail.items():
+            if key in ("transcript", "question", "brief", "reply", "reply_text"):
+                continue
+            cleaned[key] = _scrub_detail(value)
+        return cleaned
+    if isinstance(detail, list):
+        return [_scrub_detail(item) for item in detail]
+    return detail
+
+
+def _public_event(row):
+    item = dict(row)
+    if (item.get("transcript") or "") != "BARGE-IN":
+        item["transcript"] = ""
+    item["summary"] = _scrub_detail(item.get("summary"))
+    return item
+
+
+def _public_causality(row):
+    item = dict(row)
+    item["detail"] = _scrub_detail(item.get("detail"))
+    return item
+
+
+def _public_delivery(row):
+    if not row:
+        return row
+    item = dict(row)
+    audit = []
+    for entry in item.get("audit") or []:
+        cleaned = dict(entry)
+        cleaned["transcript"] = ""
+        audit.append(cleaned)
+    item["audit"] = audit
+    return item
+
+
+def allow_quota(bucket, window_s, limit):
+    """Return True and record a hit when this process-local window is still under limit."""
+    now = time.time()
+    cutoff = now - float(window_s)
+    with _lock:
+        c = conn()
+        c.execute("DELETE FROM quota_hits WHERE hit_at < ?", (cutoff,))
+        count = c.execute(
+            "SELECT COUNT(*) AS n FROM quota_hits WHERE bucket = ? AND hit_at >= ?",
+            (bucket, cutoff),
+        ).fetchone()["n"]
+        if int(count) >= int(limit):
+            c.commit()
+            return False
+        c.execute("INSERT INTO quota_hits (bucket, hit_at) VALUES (?, ?)", (bucket, now))
+        c.commit()
+        return True
+
+
+def clear_quota():
+    with _lock:
+        c = conn()
+        c.execute("DELETE FROM quota_hits")
+        c.commit()
 
 
 def persist_version():
@@ -431,6 +528,28 @@ def _ensure_columns():
         c.commit()
 
 
+KITCHEN_STOCK = (
+    ("PAN", "Paneer", "Kitchen stock", "kg", 8, 10, 8, 320, "high", "low_below_par", "SUP-DAIRY"),
+    ("MUT", "Mutton", "Kitchen stock", "kg", 6, 10, 6, 680, "high", "low_below_par", "SUP-MEAT"),
+    ("RICE", "Basmati Rice", "Kitchen stock", "kg", 12, 15, 12, 140, "medium", "low_below_par", "SUP-VEG"),
+)
+
+
+def ensure_kitchen_stock():
+    """Add delivery-slip stock items when an older board snapshot is missing them."""
+    with _lock:
+        c = conn()
+        for item in KITCHEN_STOCK:
+            found = c.execute("SELECT 1 FROM menu_stock WHERE item_id=?", (item[0],)).fetchone()
+            if found:
+                continue
+            c.execute(
+                "INSERT INTO menu_stock VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                item + ("seed", now_ist()),
+            )
+        c.commit()
+
+
 def init():
     c = conn()
     c.executescript(SCHEMA)
@@ -440,3 +559,4 @@ def init():
     else:
         import correction
         correction.ensure_delivery()
+        ensure_kitchen_stock()

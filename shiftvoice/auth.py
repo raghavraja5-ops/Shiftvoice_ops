@@ -1,4 +1,4 @@
-"""Passcode gate for kitchen-board actions and paid Sarvam calls.
+"""Passcode gate for Judge Mode, live Sarvam calls, and board mutations.
 
 The passcode is read from SHIFTVOICE_PASSCODE and never logged. If that value is
 unset, protected actions stay locked.
@@ -11,6 +11,8 @@ import time
 COOKIE = "shiftvoice_session"
 HEADER = "X-ShiftVoice-Passcode"
 SESSION_SECONDS = 12 * 60 * 60
+_PASSCODE_SALT = b"shiftvoice-ops-passcode-v1"
+_PASSCODE_ROUNDS = 120000
 
 
 def passcode():
@@ -22,7 +24,12 @@ def configured():
 
 
 def _digest(value):
-    return hashlib.sha256(str(value or "").encode("utf-8")).digest()
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        str(value or "").encode("utf-8"),
+        _PASSCODE_SALT,
+        _PASSCODE_ROUNDS,
+    )
 
 
 def passcode_matches(value):
