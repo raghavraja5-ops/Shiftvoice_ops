@@ -34,7 +34,7 @@ export function JudgesPage() {
       <Problem>{err ?? a.error}</Problem>{!d && !err && <Loading />}
       {d && x && <>
         <Choice label="Restaurant" className="w-full max-w-sm" value={at} onChange={setAt} options={d.places.map(p => ({ id: p.id, name: p.name }))} />
-        <Section title="60-second tour"><ol className="grid gap-3 md:grid-cols-3">{[
+        <Section title="2-minute tour"><ol className="grid gap-3 md:grid-cols-3">{[
           { name: 'Hear a brief', about: `${cook!.name}’s phone explains a kitchen job in ${at === 'erode' ? 'Tamil' : 'Hindi'}.`, tap: 'Play it', busy: cook!.sign_in + '/messages', go: () => open(cook!, '/messages') },
           { name: 'Take a cover call', about: `${cook!.name}’s screen opens. Tap that you can’t come, then answer as ${next!.name} when the phone rings.`, tap: 'Open it', go: () => { demo.open(at as Place); go('/demo') } },
           { name: 'Scan a supplier slip', about: 'A photo becomes a delivery list. A sample slip is ready.', tap: 'Scan it', busy: of('manager').sign_in + '/deliveries', go: () => open(of('manager'), '/deliveries', { scan: true }) },

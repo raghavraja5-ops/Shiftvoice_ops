@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from bot import access, agent, config, engine, kitchen, live, push, server, speech, store, view  # noqa: E402
+from bot import access, agent, config, engine, flows, kitchen, live, push, server, speech, store, view  # noqa: E402
 
 IND, KOR = "indiranagar", "koramangala"
 
@@ -285,7 +285,7 @@ class Loop(Base):
     """What happens when the call doesn't simply end in a yes."""
     def setUp(self):
         super().setUp()
-        store.db().run("update ws set demo=0, created=0, checked=? where id=?", json.dumps({"check": engine.iso(), "day": engine.iso()}), self.ws)
+        store.db().run("update ws set demo=0, created=0, checked=? where id=?", json.dumps({"check": engine.iso(), "day": engine.iso(), **{"flow:" + k: engine.iso() for k in flows.settings(self.ws)}}), self.ws)  # today's own calls are over, whatever time the tests run
 
     def at(self, minutes=0, moment=None):
         """Lets the clock run as if it were this many minutes from now, or at one moment."""
@@ -400,6 +400,7 @@ class Loop(Base):
 
     def test_evening_check_no_answer(self):
         s = self.tomorrow("ramesh")
+        store.db().run("update shifts set state='done' where ws=? and day=?", self.ws, engine.iso())  # or a shift that starts during the test rings too
         engine.start_check(None, self.ws)
         self.ask("ramesh", "missed")
         self.assertEqual(view.state(self.p("karthik"), None)["unreached"], [])
