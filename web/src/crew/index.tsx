@@ -16,7 +16,7 @@ export default function Crew({ leave }: { leave: () => void }) {
 }
 
 function Shell({ children, leave }: { children: ReactNode; leave: () => void }) {
-  const { d } = useCrew(), w = WORDS[d.me.lang], talk = useTalk(), [at] = useLocation(), unread = d.news.filter(n => !n.seen).length
+  const { d } = useCrew(), w = WORDS[d.me.lang], talk = useTalk(), [at] = useLocation(), unread = d.news.filter(n => !n.seen).length + d.briefs.filter(b => !b.seen).length
   const tabs = [{ to: '/', name: w.shifts }, { to: '/pay', name: w.hisaab }, { to: '/messages', name: w.messages }], here = tabs.find(t => t.to === at)?.to ?? '/'
   return (
     <div lang={d.me.lang.slice(0, 2)} className="mx-auto min-h-dvh max-w-lg">

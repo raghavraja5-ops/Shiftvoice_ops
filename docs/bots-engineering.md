@@ -107,6 +107,7 @@ The counting, restock, delivery and slip rules are the ones in `shiftvoice/`, us
 | `kitchen.py` | Connects the kitchen and delivery rules in `shiftvoice/` |
 | `speech.py` | Sarvam: hearing, thinking, speaking |
 | `live.py` | One live call: turns, interruptions, silence |
+| `studio.py` | Content Studio: turns a manager's words into a brief of about 30 seconds in five languages, checks it, records it and sends it |
 | `view.py`, `server.py` | What each role is sent, and the web addresses |
 
 ## The sample restaurants and the demo
@@ -124,6 +125,8 @@ The built app asks for everything under `/shift-cover`, so one build works in bo
 
 `SHIFTVOICE_PASSCODE` locks everything that costs money: live calls, recorded notes, slip photos and adding people. Someone who unlocked the main board can use them here too. `BOT_OPEN=1` removes that lock, so only set it where the daily caps (`BOT_CAP_DAY`, `BOT_CAP_WS`, `BOT_CAP_IP`) are enough.
 
+Content Studio has its own daily cap, `BOT_CAP_STUDIO` (60 unless set), so briefs can't use up the calls and calls can't use up the briefs. One credit is one brief written in all five languages, one recording, or one spoken note written down. A new brief with its four recordings takes 5. One restaurant can use two thirds of the day's credits. Playing a recording again is free. The count starts again at midnight in India.
+
 ## Run it
 ```bash
 pip install -r bot/requirements.txt
@@ -136,7 +139,7 @@ SARVAM_API_KEY=your-key BOT_OPEN=1 python -m bot.server
 ```
 Tests need no key:
 ```bash
-python -m unittest tests.test_bots
+python -m unittest tests.test_bots tests.test_real_app tests.test_studio
 ```
 In production run one gunicorn worker with threads, because live calls are held in memory: `gunicorn -w 1 --threads 64 bot.site:app`, or `bot.wsgi:app` for this app alone. Set `BOT_DB` to the database file and `BOT_URL` to the public address.
 
@@ -146,6 +149,21 @@ In production run one gunicorn worker with threads, because live calls are held 
 - The sample restaurants' past month, earlier calls included, is made-up data.
 - Speech was tested with generated voices in Tamil, Hindi, Telugu and Kannada, not yet with native speakers.
 - No restaurant has used it yet, and it hasn't been tested with kitchen noise.
+
+## Content Studio
+A manager types or says how a job is done, or what a new person should know. `studio.py` returns a brief in English, Tamil, Hindi, Kannada and Telugu, records it, and sends it to a station, to new people as they join, or to one person. Staff play it on their phone in their own language, with the spoken line highlighted. The manager sees who has heard it.
+
+| Check | What happens |
+|---|---|
+| A number, step or "never" that was said is missing | Written again, up to three times. If it's still missing, the manager sees a note before sending |
+| A number or line that nobody said | Taken out if nothing else goes with it, otherwise a note |
+| "By 11", with no morning or night | The station's hours decide, and a note says so |
+| Another language has a different number or name | Translated again, then marked in that language |
+| Hours, check-in, who to ask in a first-shift brief | Filled in by the app from the roster, never by the model |
+| The shift's hours or the manager change later | The brief is marked out of date, with one button to update it |
+| Words are changed after sending | It leaves everyone's phone until it's sent again |
+
+Writing uses `sarvam-105b-conversations`, the voices are `bulbul:v4-flash`. A recording is made once and kept in the database until its words change. The two sample restaurants each start with one brief whose recordings are in `bot/samples/briefs`.
 
 ## The shift loop, case by case
 
