@@ -8,7 +8,7 @@ import { PAGES } from './lead/pages'
 import { api, message, saved } from './lib/api'
 import { BASE } from './lib/base'
 import { demo } from './lib/session'
-import type { Place } from './lib/types'
+import type { Place, Role } from './lib/types'
 import { Loading, Toasts } from './ui/base'
 import './styles.css'
 
@@ -29,11 +29,12 @@ if (key && /\/judges\/?$/.test(location.pathname)) { saved.set('sv.judge', key);
 /** The front door: a sign-in link, the area this browser was in last, or the sign-in form. Older addresses such as /schedule still arrive. */
 function Entry() {
   const [at, go] = useLocation(), [note, setNote] = useState<string | null>(null), [joining, setJoining] = useState(!!invite && !used)
-  const enter = (w: Welcome) => { auth.enter(w); go(`/${w.role}`, { replace: true }) }
+  const page = (role: Role) => `/${role}${role !== 'staff' && PAGES.some(p => p.to === at) ? at.replace(/\/$/, '') : ''}`
+  const enter = (w: Welcome) => { auth.enter(w); go(page(w.role), { replace: true }) }
   useEffect(() => { if (!joining || used) return; used = true; api<Welcome>('join', { code: invite }).then(w => enter(w!), e => { setNote(message(e)); setJoining(false) }) }, []) // eslint-disable-line
   if (joining) return <div className="mx-auto max-w-md p-6"><Loading /></div>
   const last = note ? null : auth.last()
-  if (last) return <Redirect replace to={`/${last}${last !== 'staff' && PAGES.some(p => p.to === at) ? at.replace(/\/$/, '') : ''}`} />
+  if (last) return <Redirect replace to={page(last)} />
   return <SignIn note={note} enter={enter} />
 }
 

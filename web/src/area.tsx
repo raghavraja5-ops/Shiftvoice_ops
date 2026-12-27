@@ -18,8 +18,8 @@ const Lead = lazy(() => import('./lead')), Crew = lazy(() => import('./crew'))
 /** Everything under /owner, /manager or /staff. The address only picks the sign-in page: what someone sees comes from their account. */
 export function Area({ role }: { role: Role }) {
   const [token, setToken] = useState<string | null>(() => FRAME ? demo.get()?.people.find(p => p.key === FRAME)?.token ?? null : auth.get(role))
-  const [note, setNote] = useState<string | null>(null), [, go] = useLocation()
-  const enter = (w: Welcome) => { auth.enter(w); setNote(null); if (w.role === role) { setToken(w.token); go('/', { replace: true }) } else go(`~${BASE}${w.role}`, { replace: true }) }
+  const [note, setNote] = useState<string | null>(null), [at, go] = useLocation()
+  const enter = (w: Welcome) => { auth.enter(w); setNote(null); if (w.role === role) { setToken(w.token); go(at, { replace: true, state: { scan: !!history.state?.scan } }) } else go(`~${BASE}${w.role}`, { replace: true }) }
   const leave = (why?: string) => {
     if (FRAME) return
     if (token && !why) { void ringElsewhere(token).catch(() => {}); void api('sign-out', {}, { token }).catch(() => {}) }

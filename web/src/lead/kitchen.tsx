@@ -66,7 +66,7 @@ function Letter({ title, text }: { title: string; text: string }) {
 }
 
 export function DeliveriesPage() {
-  const { d } = useLead(), talk = useTalk(), { boards, error } = useBoards(), [open, setOpen] = useState<{ outlet: string; what: 'fix' | 'claim' } | null>(null), [scan, setScan] = useState(false)
+  const { d } = useLead(), talk = useTalk(), { boards, error } = useBoards(), [open, setOpen] = useState<{ outlet: string; what: 'fix' | 'claim' } | null>(null), [scan, setScan] = useState(() => !!(history.state as { scan?: boolean } | null)?.scan)
   const at = boards?.find(b => b.outlet === open?.outlet) ?? null
   return <>
     <PageTitle title="Deliveries"><Button size="sm" onClick={() => setScan(true)} icon={<CameraIcon className="size-5" />}>Scan a slip</Button><Button look="primary" size="sm" onClick={() => talk('delivery')} icon={<Voice className="-ml-2 size-7" />}>Say what came</Button></PageTitle>
@@ -74,7 +74,7 @@ export function DeliveriesPage() {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-10">{boards?.map(b => { const card = <Received key={b.outlet} b={b} onOpen={what => setOpen({ outlet: b.outlet, what })} />
       return d.outlet === 'all' ? <Section key={b.outlet} title={b.name}>{card}</Section> : card })}</div>
     <FixSheet b={open?.what === 'fix' ? at : null} onClose={() => setOpen(null)} /><ClaimSheet b={open?.what === 'claim' ? at : null} onClose={() => setOpen(null)} />
-    <ScanSheet open={scan} boards={boards ?? []} onClose={() => setScan(false)} />
+    <ScanSheet open={scan} boards={boards ?? []} onClose={() => { setScan(false); if (history.state?.scan) history.replaceState(null, '') }} />
   </>
 }
 

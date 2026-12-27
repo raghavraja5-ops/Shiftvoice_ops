@@ -299,6 +299,17 @@ class Samples(Base):
             self.assertTrue(all(len(p["how"] or "") for p in b["people"] if p["id"] != f"{self.ws}.{star}" and p["name"] != "Selvam"))
         self.assertEqual(store.db().rows("select * from usage where scope like 'studio%'"), [])
 
+    def test_the_first_brief_comes_back_to_a_sample_that_has_none(self):
+        """A shared sample that was open before briefs existed, or whose brief someone removed. The tour starts with it."""
+        for place, star in (("erode", "ramesh"), ("dhaba", "harpreet")):
+            ws = accounts.sample(place)
+            for t in ("briefs", "clips", "heard"):
+                store.db().run(f"delete from {t} where ws=?", ws)
+            accounts.sample(place)
+            accounts.sample(place)
+            mine = view.state(engine.person(ws, f"{ws}.{star}"), None)["briefs"]
+            self.assertEqual([x["seen"] for x in mine], [False], place)
+
 
 del Studio  # a base, not a test
 if __name__ == "__main__":

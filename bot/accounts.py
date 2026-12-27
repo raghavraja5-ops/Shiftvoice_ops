@@ -11,7 +11,7 @@ import re
 import secrets
 import time
 
-from . import engine, kitchen
+from . import engine, kitchen, studio
 from .config import LANGS, PLACES, STATIONS
 from .store import bump, db
 
@@ -121,6 +121,8 @@ def sample(which):
             if a and not _same(PIN, a["pin"]):  # the PIN was changed: the old one and every unused link stop working
                 db().run("update accounts set pin=? where ws=? and pin is not null", _hash(PIN), ws)
                 db().run("delete from invites where ws=?", ws)
+        if not db().one("select 1 from briefs where ws=?", ws):  # the tour starts with one, so it comes back if someone removes it
+            studio.example(ws, which)
         _checked.add(which)
     return ws
 

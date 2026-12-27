@@ -1,9 +1,10 @@
-import { ArrowRightIcon } from '@phosphor-icons/react'
+import { ArrowRightIcon, CheckIcon } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'wouter'
 import { api, message, saved } from '@/lib/api'
 import { useAction } from '@/lib/live'
-import type { Role } from '@/lib/types'
+import { demo } from '@/lib/session'
+import type { Place, Role } from '@/lib/types'
 import { Avatar, Button, Choice, Loading, Mark, Panel, Problem, Row, Section } from '@/ui/base'
 import { auth, type Welcome } from './auth'
 
@@ -20,9 +21,11 @@ export function JudgesPage() {
   }, [])
   const a = useAction()
   const x = d?.places.find(p => p.id === at), of = (r: Role) => x!.people.find(p => p.role === r)!, cook = x && of('staff'), next = x && x.people.filter(p => p.role === 'staff')[1]
-  const open = (p: Sample['people'][number]) => {
-    if (d!.open) { void a.run(p.sign_in, async () => { const w = (await api<Welcome>('judge', { key: saved.get<string>('sv.judge'), name: p.sign_in }))!; auth.enter(w); go(`/${w.role}`) }); return }
-    auth.leave(p.role); go(`/${p.role}`, { state: { name: p.sign_in, pin: d!.pin ?? undefined } })
+  const [seen, setSeen] = useState<number[]>(() => saved.get<number[]>('sv.tour') ?? [])
+  const step = (n: number, f: () => void) => { const all = [...new Set([...seen, n])]; saved.set('sv.tour', all); setSeen(all); f() }
+  const open = (p: Sample['people'][number], page = '', state = {}) => {
+    if (d!.open) { void a.run(p.sign_in + page, async () => { const w = (await api<Welcome>('judge', { key: saved.get<string>('sv.judge'), name: p.sign_in }))!; auth.enter(w); go(`/${w.role}${page}`, { state }) }); return }
+    auth.leave(p.role); go(`/${p.role}${page}`, { state: { ...state, name: p.sign_in, pin: d!.pin ?? undefined } })
   }
   return (
     <main className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)] gap-8 px-5 pt-[calc(1.5rem+var(--top))] pb-[calc(3rem+var(--bottom))] lg:px-10">
@@ -31,6 +34,12 @@ export function JudgesPage() {
       <Problem>{err ?? a.error}</Problem>{!d && !err && <Loading />}
       {d && x && <>
         <Choice label="Restaurant" className="w-full max-w-sm" value={at} onChange={setAt} options={d.places.map(p => ({ id: p.id, name: p.name }))} />
+        <Section title="60-second tour"><ol className="grid gap-3 md:grid-cols-3">{[
+          { name: 'Hear a brief', about: `${cook!.name}’s phone explains a kitchen job in ${at === 'erode' ? 'Tamil' : 'Hindi'}.`, tap: 'Play it', busy: cook!.sign_in + '/messages', go: () => open(cook!, '/messages') },
+          { name: 'Take a cover call', about: `${cook!.name}’s screen opens. Tap that you can’t come, then answer as ${next!.name} when the phone rings.`, tap: 'Open it', go: () => { demo.open(at as Place); go('/demo') } },
+          { name: 'Scan a supplier slip', about: 'A photo becomes a delivery list. A sample slip is ready.', tap: 'Scan it', busy: of('manager').sign_in + '/deliveries', go: () => open(of('manager'), '/deliveries', { scan: true }) },
+        ].map((t, i) => <li key={i} className="flex flex-col gap-4 rounded-2xl bg-soft p-5"><div className="grow"><p className="flex items-center gap-2 text-sm text-ink-2 tabular-nums">{i + 1}{seen.includes(i) && <CheckIcon weight="bold" className="size-4 text-ink" aria-label="Done" />}</p><h3 className="mt-1 text-lg">{t.name}</h3><p className="mt-1 text-sm text-ink-2">{t.about}</p></div>
+          <Button look="primary" className="w-full" busy={!!t.busy && a.busy === t.busy} disabled={!!a.busy} onClick={() => step(i, t.go)}>{t.tap}</Button></li>)}</ol></Section>
         <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-12">
           <div className="grid grid-cols-[minmax(0,1fr)] gap-10">
             <Panel>{d.pin && <div className="flex min-h-16 items-center justify-between gap-4 bg-soft px-5 py-3"><span className="text-sm text-ink-2">PIN for everyone here</span><span className="text-xl font-medium tracking-[0.12em] tabular-nums">{d.pin}</span></div>}
