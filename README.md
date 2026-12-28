@@ -1,8 +1,10 @@
 # ShiftVoice OS
 
-**Live App:** [https://shiftvoice-os.vercel.app/](https://shiftvoice-os.vercel.app/) · **Demo Video (1:47):** [Watch on X](https://x.com/raghav_raja_/status/2136783435377304040) · [90s Domino MP4](https://github.com/raghavraja5-ops/Shiftvoice_ops/releases/download/v0.2-demo/shiftvoice-domino-demo-90s.mp4)
+**Live App:** [https://shiftvoice-os.vercel.app/](https://shiftvoice-os.vercel.app/) · **Demo Video (88.5s):** [Watch on X](https://x.com/raghav_raja_/status/2137418679490887813) · [90s Domino MP4](https://github.com/raghavraja5-ops/Shiftvoice_ops/releases/download/v0.2-demo/shiftvoice-domino-demo-90s.mp4)
 
 ![ShiftVoice OS 15s Domino Demo](docs/demo.gif)
+
+**Why calls ring in the browser:** the in-browser voice twin lets a judge try both sides of a call in one tap, with no phone number or app to set up. The voice loop runs over one WebSocket (`/shift-cover/api/live`), so WhatsApp Business and Exotel are the planned next channels, each through its own adapter.
 
 ## Track #5: Stop Procrastinating (Built for Indian Kitchens)
 
@@ -27,11 +29,11 @@ The hosted sample restaurants, **Erode Mess** and **Delhi Dhaba**, use 100% fict
 | # | Sarvam Product | Model / Endpoint | Code Location | What It Does & Verified Proof |
 | --- | --- | --- | --- | --- |
 | 1 | **Sarvam 105B** | `sarvam-105b`, `sarvam-105b-conversations` | `shiftvoice/sarvam.py`, `shiftvoice/policy.py`, `bot/agent.py` | Structured floor extraction with mid-note undo, plus bilingual diner & shift-cover negotiation phrased strictly inside deterministic policy caps |
-| 2 | **Saaras** | `saaras:v4` (`POST /speech-to-text`) | `shiftvoice/sarvam.py`, `bot/speech.py`, `bot/live.py` | Hinglish, Tanglish, and regional Indian voice transcription from browser mic, live voice calls, and, in the board app, Telegram `@shiftvoice_ops_bot` |
+| 2 | **Saaras** | `saaras:v4` (`POST /speech-to-text`) | `shiftvoice/sarvam.py`, `bot/speech.py`, `bot/live.py` | Hinglish, Tanglish, and regional Indian voice transcription from browser mic and live voice calls |
 | 3 | **Bulbul** | `bulbul:v4-flash` (`POST /text-to-speech`) | `shiftvoice/sarvam.py`, `bot/speech.py`, `bot/live.py` | Streaming first-sentence voice reply (`1229 ms` verified live TTFA) with cached language-matched waiting cues only when a turn is slow |
 | 4 | **Mayura / Sarvam Translate** | `mayura:v1` (`POST /translate`) | `shiftvoice/sarvam.py`, `bot/flows.py`, `bot/speech.py` | Owner messages to the whole team, plus supplier restock and delivery-dispute drafts in the board app, across 10 Indian languages (`2638 ms` verified live) |
 | 5 | **Document AI** | `sarvam-vision-v1` | `shiftvoice/stockin.py`, `shiftvoice/sarvam.py` | Kitchen delivery-slip OCR and automated stock-in (`4938 ms` verified live) |
-| 6 | **Sarvam Prism** | `sarvam-prism` (`POST /v2/systemone`) | `shiftvoice/sarvam.py`, `shiftvoice/loops.py` | In the board app: calibrated Loop 1 triage for mid-note undo, Telegram escalation, urgency, and guest impact |
+| 6 | **Sarvam Prism** | `sarvam-prism` (`POST /v2/systemone`) | `shiftvoice/sarvam.py`, `shiftvoice/loops.py` | In the board app: calibrated Loop 1 triage for mid-note undo, escalation, urgency, and guest impact |
 | 7 | **Sarvam Voice Agents** | `/shift-cover/api/live` (hosted), `POST /api/voice-agent/shift-cover` (board app) | `shiftvoice/shift_cover.py`, `bot/engine.py`, `bot/live.py` | Auto-calls rested staff in their native language, enforces owner overtime/pay caps deterministically, and updates the live roster + payroll ledger |
 | 8 | **Dictate** | `saaras:v4` via `/shift-cover/api/handover` (hosted), `POST /api/dictate/handover` (board app) | `shiftvoice/dictate.py`, `bot/kitchen.py` | Turns a floor manager's spoken shift handover into a structured, searchable log |
 | 9 | **Content Studio** | `sarvam-105b-conversations` + `bulbul:v4-flash` | `bot/studio.py`, `web/src/lead/studio.tsx` | Turns a manager's rough notes into verified 30-second audio SOP & first-shift onboarding briefs in Tamil, Hindi, Kannada, and Telugu with number-consistency checks |
@@ -50,7 +52,7 @@ The hosted sample restaurants, **Erode Mess** and **Delhi Dhaba**, use 100% fict
 
 ```mermaid
 flowchart LR
-  mic[Browser mic / Phone / Telegram] --> stt[Saaras saaras:v4]
+  mic[Browser mic on phone or laptop] --> stt[Saaras saaras:v4]
   stt --> norm[Domain key-term normalize]
   norm --> undo[Mid-note undo and replace]
   undo --> prism[Sarvam Prism triage, board app]
@@ -78,7 +80,6 @@ flowchart LR
 | Guardrail violations | `0` (enforced in `shiftvoice/policy.py` and `bot/engine.py`) |
 | Test suite | `248` passed (`python3 -m pytest tests`), plus `225` runs of the hosted app's tests on Postgres (`tests.test_hosted`) |
 | Hosted backend | `/healthz` `200 OK` on Vercel + Postgres |
-| Telegram webhook | `@shiftvoice_ops_bot`, in the board app (allowlisted chat IDs) |
 
 ---
 
@@ -106,10 +107,8 @@ python3 app.py            # http://127.0.0.1:8765
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `SARVAM_API_KEY` | For live Sarvam calls | Enables live Saaras, Sarvam 105B, Bulbul, Mayura, Prism, and Document AI |
-| `SHIFTVOICE_PASSCODE` | For Judge Mode | Unlocks live actions, paid Sarvam calls, Telegram alerts, and `POST /api/reset` |
+| `SHIFTVOICE_PASSCODE` | For Judge Mode | Unlocks live actions, paid Sarvam calls, and `POST /api/reset` |
 | `DATABASE_URL` | Published host | Shared Postgres state |
-| `TELEGRAM_BOT_TOKEN` | Optional | Board app's Telegram webhook for `@shiftvoice_ops_bot` |
-| `TELEGRAM_ALLOWED_CHAT_IDS` | Optional | Comma-separated chat IDs allowed to update the board |
 
 ---
 
