@@ -11,6 +11,8 @@ import { AREAS, type Welcome } from './auth'
 const LANGS: [Lang, string][] = [['en-IN', 'English'], ['ta-IN', 'தமிழ்'], ['hi-IN', 'हिन्दी'], ['te-IN', 'తెలుగు'], ['kn-IN', 'ಕನ್ನಡ']]
 const phoneLang = () => LANGS.find(([id]) => navigator.language.startsWith(id.slice(0, 2)))?.[0] ?? 'en-IN'
 const TITLE: Record<Role, string> = { owner: 'Owner sign-in', manager: 'Manager sign-in', staff: 'Staff sign-in' }
+const DEMO_X = 'https://x.com/raghav_raja_/status/2137418679490887813'
+const DEMO_DRIVE = 'https://drive.google.com/file/d/1yAIhB6Y5JCiaETviiuDvtIQw1nV174dO/view'
 
 /** Digits only, never shown, and the phone's own number keys. */
 export const Pin = ({ label, value, onChange, fresh }: { label: string; value: string; onChange: (v: string) => void; fresh?: boolean }) => (
@@ -27,9 +29,16 @@ export function SignIn({ role, note, enter }: { role?: Role; note?: string | nul
     try { enter((await api<Welcome>('sign-in', { name, pin }))!) } catch (e) { setPin(''); throw e instanceof ApiError && e.status === 401 ? new Error(w.wrong) : e }
   })
   return (
-    <main lang={role === 'staff' ? lang.slice(0, 2) : undefined} className="mx-auto flex min-h-dvh max-w-sm flex-col px-5 pt-[calc(1.5rem+var(--top))] pb-[calc(1.5rem+var(--bottom))]">
+    <main lang={role === 'staff' ? lang.slice(0, 2) : undefined} className={`mx-auto flex min-h-dvh ${role ? 'max-w-sm' : 'max-w-md'} flex-col px-5 pt-[calc(1.5rem+var(--top))] pb-[calc(1.5rem+var(--bottom))]`}>
       <div className="flex min-h-12 items-center justify-between gap-4"><a href={ALONE ? BASE : '/'} className="press flex items-center gap-3 rounded-xl font-medium"><Mark />ShiftVoice</a>
         {role === 'staff' && <label><span className="sr-only">{w.lang}</span><Select className="w-36" value={lang} onChange={e => { const v = e.target.value as Lang; setLang(v); saved.set('sv.lang', v); a.clear() }}>{LANGS.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</Select></label>}</div>
+      {!role && <section className="mt-6 grid gap-3 rounded-2xl bg-soft p-5">
+        <p className="text-ink-2">When someone can't come, ShiftVoice calls the team, finds cover and keeps the pay record.</p>
+        <div className="flex flex-wrap gap-3">
+          <Button look="primary" nativeButton={false} render={<a href={DEMO_X} target="_blank" rel="noreferrer" />}>Watch 88.5s Live Demo</Button>
+          <Button nativeButton={false} render={<a href={DEMO_DRIVE} target="_blank" rel="noreferrer" />}>Direct MP4 Mirror</Button>
+        </div>
+      </section>}
       <form className="my-auto grid gap-5 py-10" onSubmit={e => { e.preventDefault(); void go() }}>
         <h1 className="mb-1 text-2xl">{role === 'staff' ? w.signIn : role ? TITLE[role] : 'Sign in'}</h1>
         {note && <p role="status" className="text-ink-2">{note}</p>}

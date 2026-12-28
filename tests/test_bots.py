@@ -181,8 +181,11 @@ class Kitchen(Base):
         r = self.web.get("/demo?as=x")
         self.assertEqual((r.status_code, r.headers["Location"]), (302, "/shift-cover/demo?as=x"))
         self.assertIn(b"data-alone", self.web.get("/shift-cover/").data)
-        for x in ("mic.js", "sw.js", "voice/ta.mp3", "icon-192.png", "manifest.webmanifest"):
+        for x in ("mic.js", "sw.js", "voice/ta.mp3", "icon-192.png", "manifest.webmanifest", "og.jpg"):
             self.assertEqual(self.web.get("/shift-cover/" + x).status_code, 200, x)
+        self.assertEqual(self.web.get("/og.jpg").status_code, 200)
+        html = self.web.get("/shift-cover/").get_data(as_text=True)
+        self.assertIn("https://shiftvoice-os.vercel.app/og.jpg", html)
 
     def test_a_handover_note_stays_with_its_outlet(self):
         said = {"transcript": "Burner 2 is weak, call the mechanic", "language_code": "en-IN", "model": "saaras:v4"}
@@ -725,6 +728,28 @@ class Voice(Base):
         for x in ("murugan", "kavitha"):
             self.assertNotIn(self.p(x)["name"], text)
         self.assertNotIn("1,500", text)
+
+    def test_a_call_addresses_only_the_person_on_the_line(self):
+        vijay = agent.Agent(self.p("vijay"), engine.open_talk(self.p("vijay")))
+        text = vijay.system()
+        self.assertIn("You are talking to Vijay", text)
+        self.assertIn("Address them only as Vijay", text)
+        self.assertEqual(vijay.addressed("வணக்கம் திவ்யா, நாளைக்கு யாரு வராங்க?"), "வணக்கம் விஜய், நாளைக்கு யாரு வராங்க?")
+        self.assertEqual(vijay.addressed("Hi Divya, tomorrow looks fine."), "Hi Vijay, tomorrow looks fine.")
+        self.assertEqual(vijay.addressed("Divya is the manager at Koramangala."), "Divya is the manager at Koramangala.")
+        ramesh = agent.Agent(self.p("ramesh"), engine.open_talk(self.p("ramesh"))).system()
+        self.assertNotIn("Divya", ramesh)
+        self.assertIn("The manager is Karthik", ramesh)
+        self.assertIn("Address them only as Ramesh", ramesh)
+        palani = agent.Agent(self.p("palani"), engine.open_talk(self.p("palani"))).system()
+        self.assertIn("The manager is Divya", palani)
+        self.assertNotIn("Karthik", palani)
+        murugan = agent.Agent(self.p("murugan"), engine.open_talk(self.p("murugan"))).system()
+        self.assertIn("The manager is Karthik", murugan)
+        self.assertNotIn("Divya", murugan)
+        opening = agent.Agent(self.p("vijay"), engine.open_talk(self.p("vijay")))
+        self.assertIn("விஜய்", opening.opening())
+        self.assertNotIn("திவ்யா", opening.hello or "")
 
     def test_a_clear_no_counts_even_if_the_model_forgets_to_save_it(self):
         a = self.on("murugan")

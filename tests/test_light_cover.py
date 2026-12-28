@@ -46,6 +46,10 @@ class LightCoverTests(unittest.TestCase):
         html = page.get_data(as_text=True)
         self.assertIn("/shift-cover/assets/", html)
         self.assertIn("ShiftVoice", html)
+        self.assertIn("https://shiftvoice-os.vercel.app/og.jpg", html)
+        og = self.client.get("/og.jpg")
+        self.assertEqual(og.status_code, 200)
+        self.assertEqual(og.mimetype, "image/jpeg")
         asset = None
         for part in html.split('"'):
             if part.startswith("/shift-cover/assets/") and part.endswith(".js"):
