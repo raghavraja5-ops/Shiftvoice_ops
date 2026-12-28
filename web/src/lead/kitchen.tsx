@@ -69,7 +69,7 @@ export function DeliveriesPage() {
   const { d } = useLead(), talk = useTalk(), { boards, error } = useBoards(), [open, setOpen] = useState<{ outlet: string; what: 'fix' | 'claim' } | null>(null), [scan, setScan] = useState(() => !!(history.state as { scan?: boolean } | null)?.scan)
   const at = boards?.find(b => b.outlet === open?.outlet) ?? null
   return <>
-    <PageTitle title="Deliveries"><Button size="sm" onClick={() => setScan(true)} icon={<CameraIcon className="size-5" />}>Scan a slip</Button><Button look="primary" size="sm" onClick={() => talk('delivery')} icon={<Voice className="-ml-2 size-7" />}>Say what came</Button></PageTitle>
+    <PageTitle title="Deliveries"><Button size="sm" className="max-sm:w-full" onClick={() => setScan(true)} icon={<CameraIcon className="size-5" />}>Upload a purchase bill</Button><Button look="primary" size="sm" className="max-sm:w-full" onClick={() => talk('delivery')} icon={<Voice className="-ml-2 size-7" />}>Say what came</Button></PageTitle>
     <Problem>{error}</Problem>{!boards && !error && <Loading rows={2} />}
     <div className="grid grid-cols-[minmax(0,1fr)] gap-10">{boards?.map(b => { const card = <Received key={b.outlet} b={b} onOpen={what => setOpen({ outlet: b.outlet, what })} />
       return d.outlet === 'all' ? <Section key={b.outlet} title={b.name}>{card}</Section> : card })}</div>
@@ -121,11 +121,11 @@ function ScanSheet({ open, boards, onClose }: { open: boolean; boards: Board[]; 
   useEffect(() => { if (open) { setGot(null); a.clear() } }, [open]) // eslint-disable-line
   const at = outlet || boards[0]?.outlet || ''
   const send = (file?: File) => a.run(file ? 'own' : 'sample', async () => { const f = new FormData(); f.set('outlet', at); if (file) f.set('slip', await lighter(file)); setGot(await s.post<Slip>('kitchen/slip', f, 90000)) })
-  return <Sheet open={open} onClose={onClose} title={got ? 'Added to the stock' : 'Scan a slip'} note={got?.supplier || undefined} footer={got ? <Button onClick={onClose}>Done</Button> : undefined}>
+  return <Sheet open={open} onClose={onClose} title={got ? 'Added to the stock' : 'Upload a purchase bill'} note={got ? got.supplier || undefined : 'A supplier slip or shop bill. The items go into your stock.'} footer={got ? <Button onClick={onClose}>Done</Button> : undefined}>
     {got ? <div className="grid gap-4"><Panel>{got.added.map(x => <Row key={x.name} title={x.name} sub={`${amount(x.now, x.unit)} in stock now`}><span>+{amount(x.came, x.unit)}</span></Row>)}{!got.added.length && <Empty title="Nothing added" />}</Panel>{got.skipped.length > 0 && <p className="text-sm text-ink-2">Not on this kitchen’s list: {got.skipped.join(', ')}</p>}</div>
       : <div className="grid gap-6">{boards.length > 1 && <Field label="Outlet"><Select value={at} onChange={e => setOutlet(e.target.value)}>{boards.map(b => <option key={b.outlet} value={b.outlet}>{b.name}</option>)}</Select></Field>}
-        <input ref={pick} type="file" accept="image/jpeg,image/png,application/pdf" className="sr-only" tabIndex={-1} aria-label="Photo of the slip" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void send(f) }} />
+        <input ref={pick} type="file" accept="image/jpeg,image/png,application/pdf" className="sr-only" tabIndex={-1} aria-label="Photo of the bill" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void send(f) }} />
         <Button look="primary" size="call" busy={a.busy === 'own'} disabled={!!a.busy} onClick={() => pick.current?.click()} icon={<CameraIcon className="size-6" />}>Take or choose a photo</Button><Problem>{a.error}</Problem>
-        <div className="grid gap-3"><p className="text-sm text-ink-2">No slip with you? Try this one.</p><img src={`${BASE}api/kitchen/sample?outlet=${at}`} alt="Sample delivery slip" className="max-h-72 w-full rounded-2xl border border-line object-contain object-top" /><Button busy={a.busy === 'sample'} disabled={!!a.busy} onClick={() => void send()}>Use the sample slip</Button></div></div>}
+        <div className="grid gap-3"><p className="text-sm text-ink-2">No bill with you? Try this one.</p><img src={`${BASE}api/kitchen/sample?outlet=${at}`} alt="Sample supplier slip" className="max-h-72 w-full rounded-2xl border border-line object-contain object-top" /><Button busy={a.busy === 'sample'} disabled={!!a.busy} onClick={() => void send()}>Use the sample bill</Button></div></div>}
   </Sheet>
 }

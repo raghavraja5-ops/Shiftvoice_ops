@@ -311,16 +311,16 @@ def slip(p, outlet, data=None, kind="image/png"):
     mark = "slip:" + hashlib.sha256(data).hexdigest()[:24]
     with board(p["ws"], outlet):
         if state.rows("select 1 from meta where key=?", (mark,)):
-            raise Refuse("This slip has already been added.")
+            raise Refuse("This bill has already been added.")
     try:
         got = sarvam.document_extract(data, filename="slip." + kind.split("/")[-1], content_type=kind)["result"]
     except Exception as e:
         print("slip", type(e).__name__, flush=True)
-        raise Refuse("Couldn't read that slip. Try a sharper photo, taken straight on.")
+        raise Refuse("Couldn't read that bill. Try a sharper photo, taken straight on.")
     items = stockin._normalize_extracted(got)
     with board(p["ws"], outlet) as c:
         if state.rows("select 1 from meta where key=?", (mark,)):
-            raise Refuse("This slip has already been added.")
+            raise Refuse("This bill has already been added.")
         have, add, skipped = {x["item_id"]: x["physical_count"] for x in state.rows("select * from menu_stock")}, {}, []
         for x in items:
             i = stockin._match_item(x["name"])
@@ -329,12 +329,12 @@ def slip(p, outlet, data=None, kind="image/png"):
             else:
                 skipped.append(x["name"][:60])
         if not add:
-            raise Refuse("Nothing on that slip is on this kitchen's list.")
+            raise Refuse("None of the items on that bill are in this kitchen's stock.")
         done = stockin.reconcile([{"item_id": i, "quantity": have[i] + n} for i, n in add.items()], source=p["name"])
         c.executemany("delete from restock_drafts where item_id=?", [(x["item_id"],) for x in done if x["status"] == "ok"])
         c.execute("insert into meta values(?,?)", (mark, state.now_ist()))
         c.commit()
-    engine.log(p["ws"], outlet, p, "Delivery slip added: " + ", ".join(f"{x['name']} {add[x['item_id']]:g} {x['unit']}" for x in done))
+    engine.log(p["ws"], outlet, p, "Purchase bill added: " + ", ".join(f"{x['name']} {add[x['item_id']]:g} {x['unit']}" for x in done))
     bump(p["ws"])
     return {"supplier": str(got.get("supplier_name") or "")[:60], "added": [{"name": x["name"], "unit": x["unit"], "came": add[x["item_id"]], "now": x["physical_count"]} for x in done], "skipped": skipped}
 

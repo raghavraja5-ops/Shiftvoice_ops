@@ -479,9 +479,9 @@ def kitchen_slip():
     if f and not kind:
         raise Bad("Send a photo (JPG or PNG) or a PDF.")
     if not speech.ready():
-        raise Bad("Reading slips isn't connected on this server.")
+        raise Bad("Reading bills isn't connected on this server.")
     if not spend("slips", 1, CAPS["slips"]) or not spend("slips:" + p["ws"], 1, 10):
-        raise Bad("This demo has read its slips for today. You can still correct the count by hand.", 429)
+        raise Bad("This demo has read its bills for today. You can still correct the count by hand.", 429)
     return jsonify(kitchen.slip(p, o, data, kind))
 
 
