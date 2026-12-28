@@ -76,7 +76,7 @@ flowchart LR
 | Live Bulbul TTFA | `1229 ms` verified live; waiting cue plays only if a reply exceeds `2.0s` |
 | Live Mayura / Document AI | `2638 ms` translation · `4938 ms` delivery-slip OCR |
 | Guardrail violations | `0` (enforced in `shiftvoice/policy.py` and `bot/engine.py`) |
-| Test suite | `255` passed (`python3 -m pytest tests`), plus `231` runs of the hosted app's tests on Postgres (`tests.test_hosted`) |
+| Test suite | `256` passed (`python3 -m pytest tests`), plus `231` runs of the hosted app's tests on Postgres (`tests.test_hosted`) |
 | Hosted backend | `/healthz` `200 OK` on Vercel + Postgres |
 
 ---
