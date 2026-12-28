@@ -927,6 +927,82 @@ class Setup(Base):
         self.assertTrue(a.settle("ஆமா"))
         self.assertEqual(store.db().one("select outcome from calls where id=?", c["id"])["outcome"], "yes")
 
+    def asks_too_much(self):
+        """Murugan wants 2000, and the most there is is 1500."""
+        self.gap()
+        c = engine.answer(self.p("murugan"), self.ringing("murugan")["id"])
+        a = agent.Agent(self.p("murugan"), c)
+        a._add("shift பாத்துக்க முடியுமா?")
+        a.hears("2,000 ரூபாய் எக்ஸ்ட்ரா குடுத்தா வரேன்", "ta-IN")
+        self.assertIn("1,500", a.do_check_deal(rupees=2000)["you_can_give"].replace("1500", "1,500"))
+        return a, c
+
+    def paid(self, c):
+        return json.loads(store.db().one("select deal from covers where id=?", c["cover"])["deal"] or "{}").get("rupees")
+
+    def test_a_yes_to_the_most_there_is_keeps_that_amount(self):
+        a, c = self.asks_too_much()
+        a._add("₹2000 extra தர முடியாதுங்க. ₹1500 extra தான் தர முடியும். அது ஓகேவா?")
+        a.hears("சரி", "ta-IN")
+        self.assertTrue(a.settle("சரி"))
+        self.assertEqual(self.paid(c), 1500)
+
+    def test_a_yes_to_the_refused_amount_saves_nothing(self):
+        a, c = self.asks_too_much()
+        a._add("₹2000 extra, ஓகேவா?")
+        a.hears("சரி", "ta-IN")
+        self.assertFalse(a.settle("சரி"))
+        self.assertIsNone(self.paid(c))
+
+    def test_an_amount_they_ask_for_is_always_checked(self):
+        self.gap()
+        a = agent.Agent(self.p("murugan"), engine.answer(self.p("murugan"), self.ringing("murugan")["id"]))
+        a._add("shift பாத்துக்க முடியுமா?")
+        for text, want in (("I will come if you give 2000 extra", 2000), ("who is this?", None), ("1200 or 1500?", None)):
+            a.hears(text, "en-IN")
+            self.assertEqual(a.names_pay(), want, text)
+            a._add("சரிங்க, shift பாத்துக்க முடியுமா?")
+        a.hears("give 2000", "en-IN")
+        a.do_check_deal(rupees=2000)
+        self.assertIsNone(a.names_pay())  # already on the table
+
+    def test_it_never_goes_back_below_its_own_offer(self):
+        a, c = self.asks_too_much()
+        a.hears("what is the most you can give?", "en-IN")
+        with mock.patch.object(a, "label", return_value="OTHER"):
+            a.settle("what is the most you can give?")
+        r = a.do_check_deal(rupees=1200)
+        self.assertFalse(r["saved"])  # a question isn't a yes, even when it checks the same offer twice
+        self.assertIn("1,500", r["next"])
+        self.assertIsNone(self.paid(c))
+        a._add("₹1500 தான், பாத்துக்க முடியுமா?")
+        a.hears("1300 is fine", "en-IN")  # they named less themselves
+        self.assertIn("1,300", a.do_check_deal(rupees=1300)["next"])
+
+    def test_a_reply_that_could_not_be_read_saves_nothing(self):
+        a, c = self.asks_too_much()
+        a._add("₹1500 தான், பாத்துக்க முடியுமா?")
+        a.hears("what is the most you can give?", "en-IN")
+        with mock.patch.object(a, "label", return_value=""):  # Sarvam didn't answer
+            self.assertFalse(a.settle("what is the most you can give?"))
+        self.assertFalse(a.do_check_deal(rupees=1500)["saved"])
+        self.assertIsNone(self.paid(c))
+
+    def test_talking_over_the_offer_does_not_lower_it(self):
+        a, c = self.asks_too_much()
+        a._add("₹2000 extra முடியாது. …")  # cut off before the 1500 that's on their screen
+        a.hears("சரி", "ta-IN")
+        self.assertFalse(a.settle("சரி"))
+        self.assertTrue(a.takes())
+        self.assertEqual(a.offered(), 1500)
+
+    def test_a_yes_is_set_up_with_the_amount_just_named(self):
+        self.gap()
+        a = agent.Agent(self.p("murugan"), engine.answer(self.p("murugan"), self.ringing("murugan")["id"]))
+        for line, want in (("₹2000 முடியாது, ₹1500 extra தர முடியும், ஓகேவா?", 1500), ("shift பாத்துக்க முடியுமா?", None), ("₹900 தான், ஓகேவா?", None)):
+            a._add(line)
+            self.assertEqual(a.offered(), want, line)
+
     def test_a_question_or_a_day_off_is_not_taken_as_yes(self):
         self.gap()
         a = agent.Agent(self.p("murugan"), engine.answer(self.p("murugan"), self.ringing("murugan")["id"]))

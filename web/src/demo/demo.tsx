@@ -20,15 +20,15 @@ const small = matchMedia('(max-width: 40rem)'), watch = (f: () => void) => { sma
 function next(d: Demo, p: Phones, fresh?: string): [step: number, text: ReactNode] {
   const of = (key: string | null) => d.people.find(x => x.key === key), star = of(d.star) ?? d.people.find(x => x.role === 'staff')!, owner = d.people.find(x => x.role === 'owner')!, c = p.cover, lang = LANG[star.lang] ?? 'en-IN'
   const rings = of(p.ringing), talks = p.talking.map(of).find(x => x?.role === 'staff')
-  if (rings) return [2, <>{rings.name}’s phone is ringing. Answer it and speak {rings.lang}, or type.</>]
-  if (c?.state === 'calling' && talks) return [2, <>Ask {talks.name}’s caller anything: who it is, what the pay is. Then say yes or no.</>]
+  if (rings) return [2, <>{rings.name}’s phone is ringing. Tap <strong lang={LANG[rings.lang]} className="font-medium text-ink">{WORDS[LANG[rings.lang] ?? 'en-IN'].answer}</strong>{LANG[rings.lang] !== 'en-IN' && ' (Answer)'}.</>]
+  if (c?.state === 'calling' && talks) return [2, <>Speak {talks.lang}, or type in English. Ask who’s calling or for more pay, then say yes or no.</>]
   if (c?.state === 'calling') return [2, <>The next person is being called.</>]
   if (c?.state === 'manager') return [2, <>Nobody has taken it yet. On the iPad, choose someone, offer more pay or run short.</>]
   if (c?.state === 'covered' && c.by) return [3, <>{c.by} is covering for {c.for}. See the roster and pay on the iPad, or press Talk and ask what {c.by} said.</>]
   if (c?.state === 'stopped') return [3, <>{owner.name} chose to run short. Start again to try another way.</>]
   const added = of(fresh ?? null)
   if (added) return [1, <>{added.name} is on the iPhone. If {added.name} can do the same work, {added.name}’s phone can ring when {star.name} can’t come.</>]
-  return [1, <>On {star.name}’s phone, tap <strong lang={lang} className="font-medium text-ink">{WORDS[lang].cant}</strong>{lang !== 'en-IN' && ' (I can’t come)'} for tomorrow.</>]
+  return [1, <>On {star.name}’s phone, tap <strong lang={lang} className="font-medium text-ink">{WORDS[lang].cant}</strong>{lang !== 'en-IN' && ' (I can’t come)'} for tomorrow, then the red button.</>]
 }
 
 /** The owner's or manager's iPad next to one staff phone, both live. The phone moves to whoever is being called. */

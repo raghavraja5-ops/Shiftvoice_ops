@@ -36,7 +36,7 @@ export function JudgesPage() {
         <Choice label="Restaurant" className="w-full max-w-sm" value={at} onChange={setAt} options={d.places.map(p => ({ id: p.id, name: p.name }))} />
         <Section title="2-minute tour"><ol className="grid gap-3 md:grid-cols-3">{[
           { name: 'Hear a brief', about: `${cook!.name}’s phone explains a kitchen job in ${at === 'erode' ? 'Tamil' : 'Hindi'}.`, tap: 'Play it', busy: cook!.sign_in + '/messages', go: () => open(cook!, '/messages') },
-          { name: 'Take a cover call', about: `${cook!.name}’s screen opens. Tap that you can’t come, then answer as ${next!.name} when the phone rings.`, tap: 'Open it', go: () => { demo.open(at as Place); go('/demo') } },
+          { name: 'Take a cover call', about: `${cook!.name}’s screen opens. Tap that you can’t come, then answer as ${next!.name}. Talk, or type in English.`, tap: 'Open it', go: () => { demo.open(at as Place); go('/demo') } },
           { name: 'Upload a purchase bill', about: 'A photo of a supplier slip or shop bill goes into stock. A sample is ready.', tap: 'Upload it', busy: of('manager').sign_in + '/deliveries', go: () => open(of('manager'), '/deliveries', { scan: true }) },
         ].map((t, i) => <li key={i} className="flex flex-col gap-4 rounded-2xl bg-soft p-5"><div className="grow"><p className="flex items-center gap-2 text-sm text-ink-2 tabular-nums">{i + 1}{seen.includes(i) && <CheckIcon weight="bold" className="size-4 text-ink" aria-label="Done" />}</p><h3 className="mt-1 text-lg">{t.name}</h3><p className="mt-1 text-sm text-ink-2">{t.about}</p></div>
           <Button look="primary" className="w-full" busy={!!t.busy && a.busy === t.busy} disabled={!!a.busy} onClick={() => step(i, t.go)}>{t.tap}</Button></li>)}</ol></Section>

@@ -130,6 +130,7 @@ class Agent:
         self.p, self.call, self.lang, self.topic = person, call, person["lang"], topic if person["role"] != "staff" else None
         self.form = {}  # the person being added, detail by detail
         self.taken = None  # a name someone else already has, until they give an initial
+        self.table = None  # extra pay already shown to them for this shift, so a yes never goes back below it
         self.agreed = None  # the turn in which they last said yes to something
         self.msgs, self.staged, self.done, self.turn, self.bye = [], {}, [], 0, False
         self.cards, self.doing = [], ""
@@ -470,7 +471,9 @@ class Agent:
                              "YES = they clearly agree to exactly this\nNO = they refuse\nOTHER = a sentence that breaks off, or a lone word like 'I' or a name, a question, a condition, a different amount or day, a change of subject, or unclear")
         if got == "YES":
             asked = said(self.lately("assistant"))
-            if asked - said(v["say"] + " " + v.get("means", "")):
+            mine = said(v["say"])
+            over = {("₹", v.get("over"))} if {x for x in mine if x[0] == "₹"} <= asked else set()  # "not 2000, but 1500, all right?" is about the 1500
+            if asked - mine - said(v.get("means", "")) - over:
                 # What was read out isn't what's waiting to be saved, so a yes to it saves nothing.
                 self.staged.pop(key, None)
                 self.note(f"They agreed to what you just said, but you never set that up. What you had set up was: {v['say']}. It's dropped. Call the tool now with exactly the details you both just said, then ask once more")
@@ -481,8 +484,8 @@ class Agent:
         if got == "NO" and json.loads(key)[0] != "add":  # "No, 21,000" about a new person is a correction, and goes into the form
             self.staged.pop(key, None)
             self.note(f"They said no to: {v['say']}. It's dropped." + (" If they don't want the shift at all, use decline_shift now." if self.call["kind"] == "cover" else ""))
-        elif got:
-            v["unsure"] = self.turn  # That wasn't a yes, so asking for the same thing again this turn can't save it.
+        else:
+            v["unsure"] = self.turn  # That wasn't a yes, or it couldn't be read, so asking for the same thing again this turn can't save it.
         return False
 
     def lately(self, role):
@@ -592,8 +595,10 @@ class Agent:
             c = self.cards.pop(0)
             if c:
                 yield "card", c
-        if self.takes():
-            yield from self.use([{"id": "t0", "name": "take_shift", "args": json.dumps({"kind": "extra"})}], "")
+        if (n := self.names_pay()):
+            yield from self.use([{"id": "p0", "name": "check_deal", "args": json.dumps({"kind": "extra", "rupees": n})}], "")
+        elif self.takes():
+            yield from self.use([{"id": "t0", "name": "take_shift", "args": json.dumps({"kind": "extra", "rupees": self.offered()})}], "")
         if self.adding() and (a := self.fill()) is not None:
             tools = [t for t in tools if t["function"]["name"] != "add_person"]
             r = self.use([{"id": "f0", "name": "add_person", "args": json.dumps(a, ensure_ascii=False)}], "")
@@ -699,6 +704,20 @@ class Agent:
         return bool(self.call["kind"] == "cover" and self.turn and not self.staged and not self.done and self.agreed != self.turn and self.msgs[-1]["role"] == "user" and 0 < len(w) <= 8 and "?" not in text and not re.search(r"\d", text)
                     and not any(x in PICKUP for x in w) and (all(x in YES for x in w if x) or TAKES.search(text) and self.coming(engine.shift(self.p["ws"], self.call["shift"])["day"]) == "COMING")
                     and not DAY_OFF.search(self.lately("assistant")))
+
+    def names_pay(self):
+        """The amount they just asked for on a cover call. Checking it isn't left to the model, so it's never passed over."""
+        if self.call["kind"] != "cover" or not self.turn or self.staged or self.done or self.msgs[-1]["role"] != "user" or self.msgs[-1]["content"].startswith("["):
+            return None
+        c = db().one("select * from covers where id=?", self.call["cover"])
+        got = [n for k, *n in said(self.lately("user")) if k == "₹"]
+        return got[0][0] if len(got) == 1 and c["state"] == "calling" and c["pick"] != self.p["id"] and engine.offers(c, self.p)["start"] else None
+
+    def offered(self):
+        """The extra pay they just said yes to: the last amount it named that it may give, or what's already on their screen."""
+        o = engine.offers(db().one("select * from covers where id=?", self.call["cover"]), self.p)
+        got = [int(x) for x in re.findall(r"₹\s?(\d+)", self.lately("assistant").replace(",", "")) if o["start"] and o["start"] <= int(x) <= o["max"]]
+        return got[-1] if got else self.table
 
     def adding(self):
         """True while a new person's details are being given, so each answer goes into the form before anything is said."""
@@ -968,12 +987,15 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
             o = engine.offers(c, self.p)
             if not o["start"]:
                 raise Refuse("Extra pay isn't possible here. Only a day off.")
-            rupees, day = int(rupees or o["start"]), None
+            rupees, day = max(int(rupees or o["start"]), min(self.table or 0, o["max"])), None  # an offer already made isn't lowered
             named = [n for k, *n in said(self.lately("user")) if k == "₹"]
             if len(named) == 1 and o["start"] <= named[0][0] < rupees:
                 rupees = named[0][0]  # they asked for less than it was about to give
             if rupees > o["max"]:
                 r = self._deal("extra", o["max"], None)
+                for v in self.staged.values():
+                    v["over"] = rupees
+                self.table = o["max"]
                 return {**r, "refused": f"{rs(rupees)} isn't possible.", "you_can_give": f"{rs(o['max'])}, and that's the most there is"}
             rupees = max(rupees, o["start"])  # never less than double pay
             say = f"{rs(rupees)} extra"

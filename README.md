@@ -1,14 +1,12 @@
 # ShiftVoice OS
 
-**Live App:** [https://shiftvoice-os.vercel.app/](https://shiftvoice-os.vercel.app/) · **Demo Video (88.5s):** [Watch on X](https://x.com/raghav_raja_/status/2137418679490887813) · [90s Domino MP4](https://github.com/raghavraja5-ops/Shiftvoice_ops/releases/download/v0.2-demo/shiftvoice-domino-demo-90s.mp4)
-
-![ShiftVoice OS 15s Domino Demo](docs/demo.gif)
+**Live App:** [https://shiftvoice-os.vercel.app/](https://shiftvoice-os.vercel.app/) · **Demo Video (88.5s):** [Watch on X](https://x.com/raghav_raja_/status/2137418679490887813)
 
 **Why calls ring in the browser:** the in-browser voice twin lets a judge try both sides of a call in one tap, with no phone number or app to set up. The voice loop runs over one WebSocket (`/shift-cover/api/live`), so WhatsApp Business and Exotel are the planned next channels, each through its own adapter.
 
 ## Track #5: Stop Procrastinating (Built for Indian Kitchens)
 
-In a busy restaurant, procrastination is not forgetting a to-do list. It is putting off **8 phone calls in 4 languages** when a cook drops out mid-rush, waiting until after dinner to update the stock sheet, and promising verbal overtime pay that never makes it to the ledger.
+In a busy restaurant, procrastination is not forgetting a to-do list. It is putting off **8 phone calls in 4 languages** when a cook drops out mid-rush, waiting until after dinner to update the stock sheet, and promising verbal overtime pay that never makes it to the payroll sheet.
 
 **ShiftVoice OS** turns 45 minutes of multilingual kitchen chaos into sub-minute voice workflows: one voice note updates the kitchen and triggers shift cover, one AI voice call negotiates cover within the owner's pay cap, and one spoken brief closes the night across **10 Indian languages + English**.
 
@@ -34,7 +32,7 @@ The hosted sample restaurants, **Erode Mess** and **Delhi Dhaba**, use 100% fict
 | 4 | **Mayura / Sarvam Translate** | `mayura:v1` (`POST /translate`) | `shiftvoice/sarvam.py`, `bot/flows.py`, `bot/speech.py` | Owner messages to the whole team, plus supplier restock and delivery-dispute drafts in the board app, across 10 Indian languages (`2638 ms` verified live) |
 | 5 | **Document AI** | `sarvam-vision-v1` | `shiftvoice/stockin.py`, `shiftvoice/sarvam.py` | Kitchen delivery-slip OCR and automated stock-in (`4938 ms` verified live) |
 | 6 | **Sarvam Prism** | `sarvam-prism` (`POST /v2/systemone`) | `shiftvoice/sarvam.py`, `shiftvoice/loops.py` | In the board app: calibrated Loop 1 triage for mid-note undo, escalation, urgency, and guest impact |
-| 7 | **Sarvam Voice Agents** | `/shift-cover/api/live` (hosted), `POST /api/voice-agent/shift-cover` (board app) | `shiftvoice/shift_cover.py`, `bot/engine.py`, `bot/live.py` | Auto-calls rested staff in their native language, enforces owner overtime/pay caps deterministically, and updates the live roster + payroll ledger |
+| 7 | **Sarvam Voice Agents** | `/shift-cover/api/live` (hosted), `POST /api/voice-agent/shift-cover` (board app) | `shiftvoice/shift_cover.py`, `bot/engine.py`, `bot/live.py` | Auto-calls rested staff in their native language, enforces owner overtime/pay caps deterministically, and updates the live roster + payroll sheet |
 | 8 | **Dictate** | `saaras:v4` via `/shift-cover/api/handover` (hosted), `POST /api/dictate/handover` (board app) | `shiftvoice/dictate.py`, `bot/kitchen.py` | Turns a floor manager's spoken shift handover into a structured, searchable log |
 | 9 | **Content Studio** | `sarvam-105b-conversations` + `bulbul:v4-flash` | `bot/studio.py`, `web/src/lead/studio.tsx` | Turns a manager's rough notes into verified 30-second audio SOP & first-shift onboarding briefs in Tamil, Hindi, Kannada, and Telugu with number-consistency checks |
 
@@ -78,7 +76,7 @@ flowchart LR
 | Live Bulbul TTFA | `1229 ms` verified live; waiting cue plays only if a reply exceeds `2.0s` |
 | Live Mayura / Document AI | `2638 ms` translation · `4938 ms` delivery-slip OCR |
 | Guardrail violations | `0` (enforced in `shiftvoice/policy.py` and `bot/engine.py`) |
-| Test suite | `248` passed (`python3 -m pytest tests`), plus `225` runs of the hosted app's tests on Postgres (`tests.test_hosted`) |
+| Test suite | `255` passed (`python3 -m pytest tests`), plus `231` runs of the hosted app's tests on Postgres (`tests.test_hosted`) |
 | Hosted backend | `/healthz` `200 OK` on Vercel + Postgres |
 
 ---
@@ -89,7 +87,7 @@ flowchart LR
 | --- | --- |
 | `/` | Light-mode Shift Cover, Kitchen, Deliveries, and Handover workspace |
 | `/judges` | Sample sign-ins for hosted reviewers (Erode Mess & Delhi Dhaba) |
-| `/owner` | Owner sign-in, pay ledger, and deterministic Limits desk |
+| `/owner` | Owner sign-in, payroll sheet, and deterministic Limits desk |
 | `/manager` | Manager sign-in and floor shift desk |
 | `/staff` | Staff sign-in and multilingual voice phone |
 | `/studio` | Content Studio 30-second multilingual audio SOP & onboarding briefs |
