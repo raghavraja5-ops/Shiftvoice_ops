@@ -644,6 +644,11 @@ def voice_open():
     return jsonify(open=speech.ready() and _ops_unlocked())
 
 
+@app.get("/og.jpg")
+def og_image():
+    return send_from_directory(os.path.join(HERE, "static"), "og.jpg", mimetype="image/jpeg")
+
+
 @app.get("/healthz")
 def health():
     t = time.time()

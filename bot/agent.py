@@ -161,11 +161,18 @@ class Agent:
 
     def facts(self):
         p, n = self.p, engine.now()
+        spoken = self.spelt(p) or p["name"]
         out = [f"Now: {DAYS[n.weekday()]} {n.day} {n:%B}, {engine.hour(n.hour * 60 + n.minute)}. Tomorrow is {DAYS[(n.weekday() + 1) % 7]}.",
-               f"You are talking to {p['name']}, " + (f"{engine.title(p).lower()} at the {OUTLETS[p['outlet']]} outlet." if p["outlet"] else "the OWNER of both outlets. There's nobody above them to ask.")]
+               f"You are talking to {p['name']}, " + (f"{engine.title(p).lower()} at the {OUTLETS[p['outlet']]} outlet." if p["outlet"] else "the OWNER of both outlets. There's nobody above them to ask."),
+               f"The person on this call is named {p['name']}" + (f" ({spoken})" if spoken != p["name"] else "") + f". Address them only as {p['name']}. Never call them by any other person's name, even if another name appears in these facts."]
         if self.lang != "en-IN":
             s = self.call["shift"] and db().one("select was from shifts where id=?", self.call["shift"])
-            who = [p] + (db().rows("select * from people where id=?", s["was"]) if s and s["was"] else []) + db().rows("select * from people where ws=? and active=1 and id!=? and " + ("role!='staff'" if p["role"] == "staff" else "1=1"), p["ws"], p["id"])
+            extra = db().rows("select * from people where id=?", s["was"]) if s and s["was"] else []
+            if p["role"] == "staff":
+                leads = db().rows("select * from people where ws=? and active=1 and id!=? and (role='owner' or (role='manager' and outlet=?))", p["ws"], p["id"], p["outlet"])
+            else:
+                leads = db().rows("select * from people where ws=? and active=1 and id!=?", p["ws"], p["id"])
+            who = [p] + extra + leads
             out.append(f"Write names like this: {self.place.name} = {self.place.own[self.lang]}, " + ", ".join(f"{x['name']} = {self.spelt(x)}" for x in who if self.spelt(x)) + "".join(f", {OUTLETS[o]} = {OWN_OUTLET[o][self.lang]}" for o in self.outs()) + ".")
         if self.by:
             who = f"{self.by['name']}, the {access.ROLES[self.by['role']].lower()},"
@@ -349,6 +356,7 @@ class Agent:
         lines += ["HOW YOU TALK", *([STYLE[self.lang]] if self.lang in STYLE else []),
                   f"Speak {name}, " + ("the way people speak it in Indian kitchens." if self.lang == "en-IN" else f"written in {own} script, the everyday way people speak it in a kitchen, with the English words they'd use (shift, leave, extra, advance). Never answer in another language, even when they use English words."),
                   "Never mention the clock time. One or two short sentences, then stop and let them talk. Answer what they just said, and only that. Once the shift, day and time are known, don't say them again unless asked. Sound like a capable person who knows this restaurant: plain, warm, quick. Speak of everyone with respect (वो आ रहे हैं, அவர், ಅವರು). No lists, no formal phrases, no emojis.",
+                  f"When you speak to them, use their exact name {p['name']}" + (f", written {self.spelt(p)}" if self.lang != "en-IN" and self.spelt(p) else "") + ". Never greet or address them as anyone else.",
                   "Never use a sentence, opening word or question you've already used on this call. Don't steer back to your question after every answer; they remember it. If they didn't follow, say it a different way.",
                   "Write amounts in digits like ₹1200. Say days by name, and only the facts that matter to what they asked.",
                   "Everything you state must come from the facts above or from a tool. If they want to know something about their work that isn't there, say you don't know and offer to ask the manager with ask_manager. Not for anything else." if p["role"] == "staff" else "Everything you state must come from the facts above or from a tool. If it isn't there, say you don't know." + (" Only the owner can change limits, days off in exchange, or salaries." if p["role"] == "manager" else ""),
@@ -365,7 +373,8 @@ class Agent:
         """The last thing it reads before answering. It changes with the conversation, so replies don't fall into a pattern."""
         said = [m["content"].strip() for m in self.msgs if m["role"] == "assistant" and m.get("content")]
         last = self.lately("user")
-        out = [f"Reply in {LANGS[self.lang][0]}" + ("." if self.lang == "en-IN" else f", in {LANGS[self.lang][1]} script.")]
+        out = [f"Reply in {LANGS[self.lang][0]}" + ("." if self.lang == "en-IN" else f", in {LANGS[self.lang][1]} script."),
+               f"Address them only as {self.p['name']}."]
         if said and said[-1].endswith("?") and (last.strip().endswith("?") or len(said) > 1 and said[-2].endswith("?")) and not self.staged and not self.form and self.topic != "person" and self.call["kind"] != "count" and self.turn and self.agreed != self.turn and not (self.msgs and self.msgs[-1]["role"] == "tool"):
             out.append("They remember what you asked. This time only answer them and stop: no question, and don't bring up the shift again.")
         if self.p["role"] != "staff" and CHANGE.search(last) and self.msgs and self.msgs[-1]["role"] == "user" and not self.msgs[-1]["content"].startswith("["):
@@ -422,9 +431,11 @@ class Agent:
                 return f"They've just picked up. You've already spoken to them about this. Say hello by name, say it's {self.place.name} again, and carry on from where that call stopped. Two short sentences."
             self.hello = hello
             return f"They've just picked up, and you've said: \"{hello}\" Carry on from there, without greeting them or saying who you are again. Tell them why you called: {ask}. One or two short sentences."
+        own = (self.spelt(p) if self.lang != "en-IN" else None) or p["name"]
+        self.hello = {"en-IN": f"Hi {own}.", "hi-IN": f"नमस्ते {own} जी.", "ta-IN": f"வணக்கம் {own}.", "kn-IN": f"ನಮಸ್ಕಾರ {own}.", "te-IN": f"నమస్తే {own} గారు."}[self.lang]
         if self.p["role"] == "staff":
-            return "They've just opened the call. Greet them warmly by name and ask what they need, like someone who knows them. Don't say \"how can I help\", and don't ask how they are. One sentence."
-        return "They've just opened the call. If something needs them now, tell them that one thing. If not, say in one sentence how tomorrow looks. Don't list anything else."
+            return f"They've just opened the call, and you've said: \"{self.hello}\" Carry on from there, without greeting them or saying who you are again. Ask what they need, like someone who knows them. Don't say \"how can I help\", and don't ask how they are. Address them only as {p['name']}. One sentence."
+        return f"They've just opened the call, and you've said: \"{self.hello}\" Carry on from there, without greeting them or saying who you are again. If something needs them now, tell them that one thing. If not, say in one sentence how tomorrow looks. Address them only as {p['name']}. Don't list anything else."
 
     # ---------- memory of the conversation ----------
 
@@ -590,7 +601,7 @@ class Agent:
             self.greeted = hello, line
             self._add(hello)
             self.opened = self.last
-            yield "text", hello + " "
+            yield "text", self.addressed(hello) + " "
         while self.cards:
             c = self.cards.pop(0)
             if c:
@@ -623,7 +634,7 @@ class Agent:
                         if self.doubtful(one) or self.astray(one):
                             held, part = one + part, ""
                             break
-                        one = speech.local(one, self.lang)
+                        one = self.addressed(speech.local(one, self.lang))
                         text += one
                         yield "text", one
             except speech.SpeechError:
@@ -640,7 +651,7 @@ class Agent:
             if part and not held and (self.doubtful(part) or self.astray(part)):
                 held, part = part, ""
             if part:
-                part = speech.local(part, self.lang)
+                part = self.addressed(speech.local(part, self.lang))
                 text += part
                 yield "text", part
             if held and not calls and self.astray(held) and not self.doubtful(held):
@@ -652,7 +663,7 @@ class Agent:
                         fix += f" You've already said \"{text.strip()[-160:]}\", so carry on from there and don't repeat it."
                         yield "text", " "
                     continue
-                held = speech.local(speech.into(held, self.lang), self.lang)
+                held = self.addressed(speech.local(speech.into(held, self.lang), self.lang))
                 text += held
                 yield "text", held
             elif held and not calls:
@@ -666,6 +677,7 @@ class Agent:
                 if fix:  # It insisted. Say only the part that's true, if there is one.
                     parts = re.findall(r".+?(?:[.!?।]+(?=\s|$)|\n|$)\s*", held)
                     held = "".join(x for x in parts if not self.doubtful(x)) or ("" if text else "".join(x for x in parts if not re.search(r"\b[a-z]+_[a-z]", x)) or held)
+                held = self.addressed(held)
                 text += held
                 yield "text", held
             if not text.strip() and not calls:
@@ -788,6 +800,23 @@ If they gave none of these, write NONE. The words may be misheard, so a word tha
         """Whether they said any of these words themselves on this call. Nothing goes into a form on a guess."""
         mine = " ".join(m["content"] for m in self.msgs if m["role"] == "user" and not m["content"].startswith("["))
         return not mine or bool(re.search(words, mine.replace(",", ""), re.I))
+
+    def addressed(self, text):
+        """If a greeting uses someone else's name, put the callee's exact name back."""
+        if not text:
+            return text
+        greet = re.match(r"^\s*(?:வணக்கம்|नमस्ते|ನಮಸ್ಕಾರ|నమస్తే|hi|hello|hey)(?=\s|,|$|!|\.)[\s,]*", text, re.I)
+        if not greet:
+            return text
+        rest, mine = text[greet.end():], {(self.p["name"] or "").lower(), ((self.spelt(self.p) or "")).lower()}
+        others = []
+        for x in db().rows("select * from people where ws=? and active=1 and id!=?", self.p["ws"], self.p["id"]):
+            others += [x["name"], self.spelt(x)]
+        for wrong in sorted({n for n in others if n and n.lower() not in mine}, key=len, reverse=True):
+            if rest.lower().startswith(wrong.lower()) and (len(rest) == len(wrong) or not rest[len(wrong)].isalnum()):
+                right = self.p["name"] if wrong.isascii() else ((self.spelt(self.p) if self.lang != "en-IN" else None) or self.p["name"])
+                return text[:greet.end()] + right + rest[len(wrong):]
+        return text
 
     def astray(self, one):
         """A sentence in a language this call isn't in, or with letters of another script mixed into a word.

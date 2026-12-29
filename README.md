@@ -1,6 +1,6 @@
 # ShiftVoice OS
 
-**Live App:** [https://shiftvoice-os.vercel.app/](https://shiftvoice-os.vercel.app/) · **Demo Video (88.5s):** [Watch on X](https://x.com/raghav_raja_/status/2137418679490887813)
+**Live App:** [https://shiftvoice-os.vercel.app/](https://shiftvoice-os.vercel.app/) · **Demo Video (88.5s):** [Watch on X](https://x.com/raghav_raja_/status/2137418679490887813) · [Direct MP4 Mirror](https://drive.google.com/file/d/1yAIhB6Y5JCiaETviiuDvtIQw1nV174dO/view)
 
 **Why calls ring in the browser:** the in-browser voice twin lets a judge try both sides of a call in one tap, with no phone number or app to set up. The voice loop runs over one WebSocket (`/shift-cover/api/live`), so WhatsApp Business and Exotel are the planned next channels, each through its own adapter.
 
@@ -10,7 +10,7 @@ In a busy restaurant, procrastination is not forgetting a to-do list. It is putt
 
 **ShiftVoice OS** turns 45 minutes of multilingual kitchen chaos into sub-minute voice workflows: one voice note updates the kitchen and triggers shift cover, one AI voice call negotiates cover within the owner's pay cap, and one spoken brief closes the night across **10 Indian languages + English**.
 
-The hosted sample restaurants, **Erode Mess** and **Delhi Dhaba**, use 100% fictional staff, POS, and kitchen data. The board app (`app.py`), which runs separately from the hosted app, adds a third sample, **Spice Courtyard**.
+The hosted sample restaurants, **Erode Mess** and **Delhi Dhaba**, use 100% fictional staff, POS, and kitchen data. The live web app (`app.py`), which runs separately from the hosted app, adds a third sample, **Spice Courtyard**.
 
 ---
 
@@ -29,11 +29,11 @@ The hosted sample restaurants, **Erode Mess** and **Delhi Dhaba**, use 100% fict
 | 1 | **Sarvam 105B** | `sarvam-105b`, `sarvam-105b-conversations` | `shiftvoice/sarvam.py`, `shiftvoice/policy.py`, `bot/agent.py` | Structured floor extraction with mid-note undo, plus bilingual diner & shift-cover negotiation phrased strictly inside deterministic policy caps |
 | 2 | **Saaras** | `saaras:v4` (`POST /speech-to-text`) | `shiftvoice/sarvam.py`, `bot/speech.py`, `bot/live.py` | Hinglish, Tanglish, and regional Indian voice transcription from browser mic and live voice calls |
 | 3 | **Bulbul** | `bulbul:v4-flash` (`POST /text-to-speech`) | `shiftvoice/sarvam.py`, `bot/speech.py`, `bot/live.py` | Streaming first-sentence voice reply (`1229 ms` verified live TTFA) with cached language-matched waiting cues only when a turn is slow |
-| 4 | **Mayura / Sarvam Translate** | `mayura:v1` (`POST /translate`) | `shiftvoice/sarvam.py`, `bot/flows.py`, `bot/speech.py` | Owner messages to the whole team, plus supplier restock and delivery-dispute drafts in the board app, across 10 Indian languages (`2638 ms` verified live) |
+| 4 | **Mayura / Sarvam Translate** | `mayura:v1` (`POST /translate`) | `shiftvoice/sarvam.py`, `bot/flows.py`, `bot/speech.py` | Owner messages to the whole team, plus supplier restock and delivery-dispute drafts in the live web app, across 10 Indian languages (`2638 ms` verified live) |
 | 5 | **Document AI** | `sarvam-vision-v1` | `shiftvoice/stockin.py`, `shiftvoice/sarvam.py` | Kitchen delivery-slip OCR and automated stock-in (`4938 ms` verified live) |
-| 6 | **Sarvam Prism** | `sarvam-prism` (`POST /v2/systemone`) | `shiftvoice/sarvam.py`, `shiftvoice/loops.py` | In the board app: calibrated Loop 1 triage for mid-note undo, escalation, urgency, and guest impact |
-| 7 | **Sarvam Voice Agents** | `/shift-cover/api/live` (hosted), `POST /api/voice-agent/shift-cover` (board app) | `shiftvoice/shift_cover.py`, `bot/engine.py`, `bot/live.py` | Auto-calls rested staff in their native language, enforces owner overtime/pay caps deterministically, and updates the live roster + payroll sheet |
-| 8 | **Dictate** | `saaras:v4` via `/shift-cover/api/handover` (hosted), `POST /api/dictate/handover` (board app) | `shiftvoice/dictate.py`, `bot/kitchen.py` | Turns a floor manager's spoken shift handover into a structured, searchable log |
+| 6 | **Sarvam Prism** | `sarvam-prism` (`POST /v2/systemone`) | `shiftvoice/sarvam.py`, `shiftvoice/loops.py` | In the live web app: calibrated Loop 1 triage for mid-note undo, escalation, urgency, and guest impact |
+| 7 | **Sarvam Voice Agents** | `/shift-cover/api/live` (hosted), `POST /api/voice-agent/shift-cover` (live web app) | `shiftvoice/shift_cover.py`, `bot/engine.py`, `bot/live.py` | Auto-calls rested staff in their native language, enforces owner overtime/pay caps deterministically, and updates the live roster + payroll sheet |
+| 8 | **Dictate** | `saaras:v4` via `/shift-cover/api/handover` (hosted), `POST /api/dictate/handover` (live web app) | `shiftvoice/dictate.py`, `bot/kitchen.py` | Turns a floor manager's spoken shift handover into a structured, searchable log |
 | 9 | **Content Studio** | `sarvam-105b-conversations` + `bulbul:v4-flash` | `bot/studio.py`, `web/src/lead/studio.tsx` | Turns a manager's rough notes into verified 30-second audio SOP & first-shift onboarding briefs in Tamil, Hindi, Kannada, and Telugu with number-consistency checks |
 
 ---
@@ -53,7 +53,7 @@ flowchart LR
   mic[Browser mic on phone or laptop] --> stt[Saaras saaras:v4]
   stt --> norm[Domain key-term normalize]
   norm --> undo[Mid-note undo and replace]
-  undo --> prism[Sarvam Prism triage, board app]
+  undo --> prism[Sarvam Prism triage, live web app]
   undo --> kernel[Deterministic policy & shift-cover kernel]
   kernel --> board[(Shared Postgres / SQLite state)]
   kernel --> llm[Sarvam 105B conversations stream]
@@ -76,7 +76,7 @@ flowchart LR
 | Live Bulbul TTFA | `1229 ms` verified live; waiting cue plays only if a reply exceeds `2.0s` |
 | Live Mayura / Document AI | `2638 ms` translation · `4938 ms` delivery-slip OCR |
 | Guardrail violations | `0` (enforced in `shiftvoice/policy.py` and `bot/engine.py`) |
-| Test suite | `255` passed (`python3 -m pytest tests`), plus `231` runs of the hosted app's tests on Postgres (`tests.test_hosted`) |
+| Test suite | `256` passed (`python3 -m pytest tests`), plus `231` runs of the hosted app's tests on Postgres (`tests.test_hosted`) |
 | Hosted backend | `/healthz` `200 OK` on Vercel + Postgres |
 
 ---
