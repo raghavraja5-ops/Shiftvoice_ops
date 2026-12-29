@@ -1,6 +1,8 @@
 # ShiftVoice OS
 
-**Live App:** [https://shiftvoice-os.vercel.app/](https://shiftvoice-os.vercel.app/) · **Demo Video (88.5s):** [Watch on X](https://x.com/raghav_raja_/status/2137418679490887813) · [Direct MP4 Mirror](https://drive.google.com/file/d/1yAIhB6Y5JCiaETviiuDvtIQw1nV174dO/view)
+**A voice-based OS for restaurants**
+
+**Live App:** [https://shiftvoice-os.vercel.app/](https://shiftvoice-os.vercel.app/) · **Final 1:59 Demo Video (YouTube):** [https://youtu.be/VRuF0dJjAo8](https://youtu.be/VRuF0dJjAo8)
 
 **Why calls ring in the browser:** the in-browser voice twin lets a judge try both sides of a call in one tap, with no phone number or app to set up. The voice loop runs over one WebSocket (`/shift-cover/api/live`), so WhatsApp Business and Exotel are the planned next channels, each through its own adapter.
 
@@ -82,7 +84,7 @@ flowchart LR
 | Metric | Result |
 | --- | --- |
 | Live Bulbul TTFA | `1229 ms` verified live; waiting cue plays only if a reply exceeds `2.0s` |
-| Live Mayura / Document AI | `2638 ms` translation · `4938 ms` delivery-slip OCR |
+| Live Mayura / Document AI | `2638 ms` translation · `4938 ms` delivery-slip OCR. Crumpled handwritten Erode sample bill lists Paneer `20 kg`, Mutton `12 kg`, Basmati Rice `25 kg` |
 | Guardrail violations | `0` (enforced in `shiftvoice/policy.py` and `bot/engine.py`) |
 | Test suite | `258` passed (`python3 -m pytest tests`), plus `234` runs of the hosted app's tests on Postgres (`tests.test_hosted`) |
 | Hosted backend | `/healthz` `200 OK` on Vercel + Postgres |
