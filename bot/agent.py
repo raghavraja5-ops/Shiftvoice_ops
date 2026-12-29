@@ -598,6 +598,8 @@ class Agent:
             hello, self.hello = self.hello, None
             i, en = 0 if self.sent else 1, HELLO["en-IN"]
             line = (en[i] if self.by else en[0].split(". ")[0] + ".").format(who=self.p["name"], by=self.by["name"] if self.by else "", place=self.place.name)
+            if self.place.own.get(self.lang, self.place.name) not in hello:  # they called, so it only said hello
+                line = f"Hi {self.p['name']}."
             self.greeted = hello, line
             self._add(hello)
             self.opened = self.last

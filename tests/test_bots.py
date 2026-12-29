@@ -187,11 +187,31 @@ class Kitchen(Base):
         html = self.web.get("/shift-cover/").get_data(as_text=True)
         self.assertIn("https://shiftvoice-os.vercel.app/og.jpg", html)
 
+    def test_a_handover_is_written_by_dictate_with_the_teams_names(self):
+        sent = []
+
+        def post(path, body, headers, timeout=60):
+            sent.append((path, body.decode()))
+            return 200, json.dumps({"text": "பர்னர் 2 weak", "transcript": "x", "language_code": "ta-IN", "model": "dictate-v1", "output": {"text": "Burner 2 is weak.\n- Murugan comes at 3 PM", "degraded": None}}).encode(), 5
+        with mock.patch.object(kitchen.dictate.demo, "live_mode", return_value=True), mock.patch.object(kitchen.sarvam, "_post", side_effect=post):
+            n = kitchen.handover(self.p("karthik"), IND, b"x", "audio/webm")
+        self.assertEqual((n["said"], n["lines"]), ("பர்னர் 2 weak", ["Burner 2 is weak.", "Murugan comes at 3 PM"]))
+        self.assertEqual([x[0] for x in sent], ["/v2/dictate"])
+        self.assertIn('{"word": "Murugan"}', sent[0][1])
+
+    def test_a_handover_with_no_speech_is_refused(self):
+        with mock.patch.object(kitchen.dictate.demo, "live_mode", return_value=True), \
+                mock.patch.object(kitchen.sarvam, "_post", return_value=(200, b'{"text": "", "transcript": "", "output": {"text": null, "degraded": null}}', 5)):
+            with self.assertRaises(engine.Refuse):
+                kitchen.handover(self.p("karthik"), IND, b"x", "audio/webm")
+        self.assertEqual(kitchen.notes(self.p("karthik"), IND), [])
+
     def test_a_handover_note_stays_with_its_outlet(self):
         said = {"transcript": "Burner 2 is weak, call the mechanic", "language_code": "en-IN", "model": "saaras:v4"}
         with mock.patch.object(kitchen.dictate.demo, "live_mode", return_value=True), mock.patch.object(kitchen.sarvam, "transcribe", return_value=said), \
+                mock.patch.object(kitchen.sarvam, "dictate_clip", side_effect=kitchen.sarvam.SarvamError("busy")), \
                 mock.patch.object(kitchen.sarvam, "chat", return_value={"content": "- Burner 2 is weak\n- Call the mechanic"}):
-            kitchen.handover(self.p("karthik"), IND, b"x", "audio/webm")
+            kitchen.handover(self.p("karthik"), IND, b"x", "audio/webm")  # Dictate is busy, so it's written the plain way
         self.assertEqual(kitchen.notes(self.p("vijay"), IND)[0]["lines"], ["Burner 2 is weak", "Call the mechanic"])
         self.assertEqual(kitchen.notes(self.p("vijay"), KOR), [])
         self.assertEqual(kitchen.handover(self.p("karthik"), IND)["lines"][1], "Paneer: 12 kg received")
@@ -750,6 +770,9 @@ class Voice(Base):
         opening = agent.Agent(self.p("vijay"), engine.open_talk(self.p("vijay")))
         self.assertIn("விஜய்", opening.opening())
         self.assertNotIn("திவ்யா", opening.hello or "")
+        with mock.patch.object(speech, "stream_chat", side_effect=lambda *a, **k: iter([("text", "சொல்லுங்க.")])):
+            list(opening.think(threading.Event(), []))
+        self.assertEqual(opening.greeted[1], "Hi Vijay.")  # they called, so the English doesn't say who was calling
 
     def test_a_clear_no_counts_even_if_the_model_forgets_to_save_it(self):
         a = self.on("murugan")

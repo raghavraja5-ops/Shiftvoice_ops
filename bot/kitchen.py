@@ -354,12 +354,13 @@ def notes(p, outlet):
 def handover(p, outlet, audio=None, kind="audio/webm"):
     """A spoken note becomes a few short lines for the next shift. With no recording it's the sample note, which costs nothing."""
     access.need(p, "handover.write", outlet)
+    names = [x["name"] for x in store.db().rows("select name from people where ws=? and active=1", p["ws"])]
     was = getattr(_at, "conn", None)
     _at.conn = c = sqlite3.connect(":memory:", check_same_thread=False)  # it's kept on the outlet's board below, once the network is done
     c.row_factory = sqlite3.Row
     c.executescript(state.SCHEMA)
     try:
-        r = dictate.live_handover(audio=audio, filename="note." + AUDIO[kind], content_type=kind) if audio else dictate.sandbox_replay()
+        r = dictate.live_handover(audio=audio, filename="note." + AUDIO[kind], content_type=kind, names=names) if audio else dictate.sandbox_replay()
     except ValueError:
         raise Refuse("I didn't hear anything. Try again, a little closer to the phone.")
     except Exception as e:

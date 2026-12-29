@@ -1,4 +1,4 @@
-"""Dictate Shift Handover. Live mode uses Saaras. Sandbox replay spends nothing."""
+"""Dictate Shift Handover. Live mode uses Sarvam Dictate (POST /v2/dictate). Sandbox replay spends nothing."""
 import json
 
 import demo
@@ -58,33 +58,46 @@ def sandbox_replay(persist=False):
     return payload
 
 
-def live_handover(audio=None, filename="handover.webm", content_type="audio/webm", transcript=None, language=None):
+RULES = ("Turn this restaurant shift handover into up to 6 short notes for the next shift, in English. One note per line, no numbering. "
+         "Keep every name, number and time exactly as said. Do not add facts.")
+
+
+def _lines(text):
+    return [line.strip(" -*•") for line in (text or "").splitlines() if line.strip(" -*•")][:6]
+
+
+def live_handover(audio=None, filename="handover.webm", content_type="audio/webm", transcript=None, language=None, names=()):
     heard = (transcript or "").strip()
-    stt = None
+    stt, lines = None, []
     if audio:
         if not demo.live_mode():
             raise demo.DemoModeError("Live dictate needs SARVAM_API_KEY. Use Sandbox Dictate Replay.")
-        stt = sarvam.transcribe(
-            audio, filename=filename, content_type=content_type, mode="codemix",
-            language_code=language or "unknown",
-        )
+        try:
+            stt = sarvam.dictate_clip(audio, filename=filename, content_type=content_type, names=names, output_rules=RULES, language_code=language)
+            lines = _lines(stt["output"])
+        except Exception as e:  # too long for a clip, or Dictate is busy: plain speech to text still gets the note written
+            print("dictate", type(e).__name__, flush=True)
+            stt = sarvam.transcribe(
+                audio, filename=filename, content_type=content_type, mode="codemix",
+                language_code=language or "unknown",
+            )
         heard = stt["transcript"]
     if not heard:
         raise ValueError("No handover speech detected")
-    notes = _notes_from(heard)
-    if demo.live_mode():
+    notes = [{"item": "Handover", "detail": line} for line in lines] or _notes_from(heard)
+    if demo.live_mode() and not lines:
         try:
             formatted = sarvam.chat(
                 [
-                    {"role": "system", "content": "Turn a restaurant shift handover into 3 short notes. Reply with one note per line. Do not add facts."},
+                    {"role": "system", "content": RULES},
                     {"role": "user", "content": heard},
                 ],
                 model=sarvam.LLM_EXTRACT_MODEL,
                 max_tokens=180,
             )
-            lines = [line.strip(" -") for line in (formatted.get("content") or "").splitlines() if line.strip()]
+            lines = _lines(formatted.get("content"))
             if lines:
-                notes = [{"item": "Handover", "detail": line} for line in lines[:6]]
+                notes = [{"item": "Handover", "detail": line} for line in lines]
         except Exception:
             pass
     entry = {

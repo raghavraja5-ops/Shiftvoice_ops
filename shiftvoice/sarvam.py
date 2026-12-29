@@ -117,6 +117,32 @@ def audio_duration_seconds(data: bytes, suffix=".bin"):
         return None
 
 
+def dictate_clip(audio: bytes, filename="note.webm", content_type="audio/webm", names=(), output_rules=None, language_code=None):
+    """Sarvam Dictate, for a clip of up to 30 seconds. Returns the finished text and, with output_rules, a second text made from it."""
+    b = uuid.uuid4().hex
+    fields = {"mode": "codemix"}
+    words = list(dict.fromkeys(n for n in names if n))[:200]
+    if words:
+        fields["vocabulary"] = json.dumps([{"word": w} for w in words], ensure_ascii=False)
+    if output_rules:
+        fields["output_rules"] = output_rules
+    if language_code in CODES:
+        fields["language_code"] = language_code
+    body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{n}"\r\n\r\n{v}\r\n'.encode() for n, v in fields.items())
+    body += (f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+             f'Content-Type: {content_type}\r\n\r\n').encode() + audio + f"\r\n--{b}--\r\n".encode()
+    _, raw, ms = _post("/v2/dictate", body, {"Content-Type": f"multipart/form-data; boundary={b}"}, timeout=20)
+    d = json.loads(raw)
+    out = d.get("output") or {}
+    return {
+        "transcript": (d.get("text") or d.get("transcript") or "").strip(),
+        "output": (out.get("text") or "").strip() if not out.get("degraded") else "",
+        "language_code": d.get("language_code"),
+        "model": d.get("model") or "dictate",
+        "ms": ms,
+    }
+
+
 def transcribe(audio: bytes, filename="note.webm", content_type="audio/webm", mode="codemix", language_code="unknown"):
     if language_code not in CODES and language_code not in ("unknown", "auto"):
         language_code = "unknown"

@@ -86,7 +86,7 @@ The counting, restock, delivery and slip rules are the ones in `shiftvoice/`, us
 - When something runs low, the order message is written and put into the supplier's language. A person always sends it.
 - "One damaged, not two" recalculates the claim and its Tamil and Hindi messages.
 - A slip photo is read by Sarvam Document AI and added to the stock. The same photo counts once.
-- **Handover** turns a spoken note, up to 28 seconds in any language, into a few lines for the next shift (`shiftvoice/dictate.py`). "Try a sample note" costs nothing.
+- **Handover** turns a spoken note, up to 28 seconds in any language, into a few English lines for the next shift through Sarvam Dictate (`shiftvoice/dictate.py`). "Try a sample note" costs nothing.
 - Staff can report, but they never hear or see supplier money.
 - The boards start from sample stock and sample bills. A real restaurant needs its own dishes, suppliers and billing connected.
 
