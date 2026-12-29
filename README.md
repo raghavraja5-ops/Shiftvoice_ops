@@ -22,7 +22,7 @@ The hosted sample restaurants, **Erode Mess** and **Delhi Dhaba**, use 100% fict
 
 ---
 
-## 10 Sarvam AI Products in ShiftVoice OS
+## 8 Sarvam AI Products in ShiftVoice OS
 
 | # | Sarvam Product | Model / Endpoint | Code Location | What It Does & Verified Proof |
 | --- | --- | --- | --- | --- |
@@ -32,10 +32,17 @@ The hosted sample restaurants, **Erode Mess** and **Delhi Dhaba**, use 100% fict
 | 4 | **Mayura / Sarvam Translate** | `mayura:v1` (`POST /translate`) | `shiftvoice/sarvam.py`, `bot/flows.py`, `bot/speech.py` | Owner messages to the whole team, plus supplier restock and delivery-dispute drafts in the companion app, across 10 Indian languages (`2638 ms` verified live) |
 | 5 | **Document AI** | `sarvam-vision-v1` | `shiftvoice/stockin.py`, `shiftvoice/sarvam.py` | Kitchen delivery-slip OCR and automated stock-in (`4938 ms` verified live) |
 | 6 | **Sarvam Prism** | `sarvam-prism` (`POST /v2/systemone`) | `shiftvoice/sarvam.py`, `shiftvoice/loops.py` | In the companion app: calibrated Loop 1 triage for mid-note undo, escalation, urgency, and guest impact |
-| 7 | **Sarvam Voice Agents** | `/shift-cover/api/live` (hosted), `POST /api/voice-agent/shift-cover` (companion app) | `shiftvoice/shift_cover.py`, `bot/engine.py`, `bot/live.py` | Auto-calls rested staff in their native language, enforces owner overtime/pay caps deterministically, and updates the live roster + payroll sheet |
-| 8 | **Dictate** | `POST /v2/dictate`, reached through `/shift-cover/api/handover` (hosted) and `POST /api/dictate/handover` (companion app) | `shiftvoice/dictate.py`, `shiftvoice/sarvam.py`, `bot/kitchen.py` | Turns a floor manager's spoken shift handover in any language into short English notes for the next shift, with the team's names as vocabulary. Falls back to Saaras if Dictate is busy |
-| 9 | **Content Studio** | `sarvam-105b-conversations` + `bulbul:v4-flash` | `bot/studio.py`, `web/src/lead/studio.tsx` | Turns a manager's rough notes into verified 30-second audio SOP & first-shift onboarding briefs in Tamil, Hindi, Kannada, and Telugu with number-consistency checks |
-| 10 | **Token Factory** | `POST /v2/chat/completions`, `POST /v2/systemone` | `bot/speech.py`, `shiftvoice/sarvam.py` | The API that serves Sarvam 105B to every live call and Prism to the companion app's triage. Only Sarvam's own models are used, no open-weight ones |
+| 7 | **Dictate** | `POST /v2/dictate`, reached through `/shift-cover/api/handover` (hosted) and `POST /api/dictate/handover` (companion app) | `shiftvoice/dictate.py`, `shiftvoice/sarvam.py`, `bot/kitchen.py` | Turns a floor manager's spoken shift handover in any language into short English notes for the next shift, with the team's names as vocabulary. Falls back to Saaras if Dictate is busy |
+| 8 | **Token Factory** | `POST /v2/chat/completions`, `POST /v2/systemone` | `bot/speech.py`, `shiftvoice/sarvam.py` | The API that serves Sarvam 105B to every live call and Prism to the companion app's triage. Only Sarvam's own models are used, no open-weight ones |
+
+### Two features we built ourselves on those models
+
+The voice agent and the Content Studio are our own code. They call Sarvam's models directly and do not use Sarvam's managed Voice Agents platform or its Content Studio product.
+
+| Feature | Where it runs | Built on | Code Location | What It Does |
+| --- | --- | --- | --- | --- |
+| **Voice agent** | `/shift-cover/api/live` (hosted), `POST /api/voice-agent/shift-cover` (companion app) | Saaras, `sarvam-105b-conversations`, Bulbul | `shiftvoice/shift_cover.py`, `bot/engine.py`, `bot/live.py` | Auto-calls rested staff in their native language, enforces owner overtime/pay caps deterministically, and updates the live roster + payroll sheet |
+| **Content Studio** | `/shift-cover/studio` | `sarvam-105b-conversations` + `bulbul:v4-flash` | `bot/studio.py`, `web/src/lead/studio.tsx` | Turns a manager's rough notes into verified 30-second audio SOP & first-shift onboarding briefs in Tamil, Hindi, Kannada, and Telugu with number-consistency checks |
 
 ---
 
